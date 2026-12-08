@@ -6,6 +6,8 @@
 //! - the sword's thrust, iai or stabs in his back
 //! - a Chain Chomp bite on one up in the air
 //! - a boomerang striking him both on its way out and on its way back
+//! - any blow on a giant's head while its stance is broken (Part 14's Head Bonk: Elden Ring's
+//!   riposte on a staggered big one, Mario's way: up on its head)
 
 use std::sync::Mutex;
 use std::time::Instant;
@@ -29,7 +31,14 @@ pub struct Ctx {
     pub juggled: bool,
     /// a boomerang that struck it on its way out strikes it again coming back (boomerang.rs)
     pub both_ways: bool,
+    /// a big one with its stance broken, Mario at its head (combat.rs reads the Head bone)
+    pub head_open: bool,
 }
+
+/// The Head Bonk's name (combat.rs calls it out as such)
+pub const HEAD_BONK: &str = "a head bonk on a broken stance";
+/// Mario this near its Head bone (m) is at its head
+pub const HEAD_REACH: f32 = 2.2;
 
 fn launcher(a: Attack) -> bool {
     matches!(
@@ -64,6 +73,10 @@ pub fn candidate(a: Attack) -> bool {
 
 /// The critical `attack` is on an enemy doing `ctx`, if it is one (its name for the log).
 pub fn kind(attack: Attack, ctx: &Ctx) -> Option<&'static str> {
+    // (any blow of his own: not what burns or pours on its own pace)
+    if ctx.head_open && !attack.status() && !attack.continuous() {
+        return Some(HEAD_BONK);
+    }
     if launcher(attack) && ctx.attacking {
         return Some("a launcher in the middle of its attack");
     }
@@ -133,6 +146,9 @@ mod tests {
         assert!(kind(Attack::Rang, &ctx(|c| c.from_behind = true)).is_none());
         // (a plain punch never)
         assert!(!candidate(Attack::Punch) && kind(Attack::Punch, &ctx(|c| c.attacking = true)).is_none());
+        // ...but on a staggered giant's head, any blow
+        assert_eq!(kind(Attack::Punch, &ctx(|c| c.head_open = true)), Some(HEAD_BONK));
+        assert_eq!(kind(Attack::Stomp, &ctx(|c| c.head_open = true)), Some(HEAD_BONK));
     }
 
     #[test]

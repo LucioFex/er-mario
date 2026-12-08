@@ -3554,9 +3554,16 @@ impl Combat {
                     if self.criticals.len() > 64 {
                         self.criticals.retain(|_, t| tick.wrapping_sub(*t) < crate::critical::EVERY);
                     }
-                    let at = glam::Vec3::new(target.er.0, target.er.1 + 2.6, target.er.2);
+                    let bonk = kind == crate::critical::HEAD_BONK;
+                    // (a Head Bonk's called out at the head)
+                    let at = if bonk {
+                        let me = player.modules.physics.position;
+                        glam::Vec3::new(me.0, me.1 + 1.2, me.2)
+                    } else {
+                        glam::Vec3::new(target.er.0, target.er.1 + 2.6, target.er.2)
+                    };
                     log(format!("combat: CRITICAL, {kind} ({attack:?})"));
-                    crate::style::callout("CRITICAL", Some(at), [1.0, 0.85, 0.2], true, 5.0);
+                    crate::style::callout(if bonk { "HEAD BONK!" } else { "CRITICAL" }, Some(at), [1.0, 0.85, 0.2], true, 5.0);
                     crate::style::slow_down(0.3);
                     critical_at = true;
                 }
@@ -3740,7 +3747,17 @@ impl Combat {
     /// `attack` landing on `handle` (key `key`): the critical it is (critical.rs: the right blow at
     /// the right moment, once an enemy every 20 s), if it is one (its show comes once it took).
     fn critical(&mut self, handle: &FieldInsHandle, attack: Attack, key: u64, player: &ChrIns, tick: u32) -> Option<&'static str> {
-        if !crate::critical::candidate(attack) || !crate::critical::ready(self.criticals.get(&key).copied(), tick) {
+        // (a big one staggered, Mario at its head: any blow is a Head Bonk, critical.rs)
+        let head_open = crate::swing::is_open(handle) && !liftable(handle) && {
+            let me = player.modules.physics.position;
+            let me = glam::Vec3::new(me.0, me.1, me.2);
+            crate::colossus::titan(handle).is_some_and(|t| {
+                let head = t.head_seen();
+                me.distance(head) < crate::critical::HEAD_REACH
+                    || (me.y > t.feet.y + t.height * 0.5 && (me - t.feet).with_y(0.0).length() < t.radius + 0.5)
+            })
+        };
+        if (!crate::critical::candidate(attack) && !head_open) || !crate::critical::ready(self.criticals.get(&key).copied(), tick) {
             // (a boomerang's both-ways mark doesn't wait for the next one)
             if matches!(attack, Attack::Rang | Attack::RangSkim) {
                 crate::critical::take_both_ways(key);
@@ -3764,6 +3781,7 @@ impl Combat {
             from_behind: ahead.dot(to_me) < -0.4,
             juggled: crate::juggle::is_juggled(handle),
             both_ways: matches!(attack, Attack::Rang | Attack::RangSkim) && crate::critical::take_both_ways(key),
+            head_open,
         };
         crate::critical::kind(attack, &ctx)
     }
