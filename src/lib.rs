@@ -99,6 +99,7 @@ mod stats;
 mod timing;
 mod traps;
 mod rock;
+mod roll;
 mod rangmoves;
 mod reaction;
 mod rbmoves;
@@ -107,7 +108,6 @@ mod unstack;
 mod bat;
 mod maxfin;
 mod skillshot;
-mod stopwatch;
 mod hitfreeze;
 mod rumble;
 mod groundsound;
@@ -2631,7 +2631,6 @@ fn frame(data: &FD4TaskData) {
         if gameover::ACTIVE.swap(false, Ordering::Relaxed) {
             gameover::reset();
         }
-        hud::set_kit(None);
         hud::set_l3_ring(None);
         if !rebuild {
             let mut pending = PENDING_RESTORE.lock().unwrap_or_else(|e| e.into_inner());
@@ -2661,8 +2660,8 @@ fn frame(data: &FD4TaskData) {
             }
             let id = m.id;
             rock::clear(id);
-            // (nothing of his left behind: an enemy stopped in time, flights, a ride, the star music)
-            stopwatch::clear();
+            // (nothing of his left behind: flights, a ride, the star music)
+            roll::clear();
             hitfreeze::clear();
             rumble::stop();
             bossride::clear();
@@ -3126,12 +3125,8 @@ fn frame(data: &FD4TaskData) {
         for (mob, pct) in &landed {
             combat::impact(&mut m.combat, mob, *pct, m.ticks);
         }
-        // an enemy stopped in time (stopwatch.rs): its clock, and time running again
-        let _perf4 = perf::span(perf::STOPWATCH);
-        stopwatch::update();
         // (the enemies a blow holds still with Mario run on)
         hitfreeze::update();
-        drop(_perf4);
         // enemies sent flying by the hook's moves (the home run, the tether)
         let _perf5 = perf::span(perf::BAT);
         bat::update(data.delta_time.time, m.origin, &player_ref.chr_ins, &mut m.combat, m.ticks, |from, to| {
@@ -3316,7 +3311,7 @@ fn frame(data: &FD4TaskData) {
         reaction::clear();
         brosattack::clear();
         skillshot::clear();
-        stopwatch::clear();
+        roll::clear();
         hitfreeze::clear();
         rumble::stop();
         bossride::clear();
@@ -3337,7 +3332,7 @@ fn frame(data: &FD4TaskData) {
         m.moving.clear(&mut m.havok);
         let id = m.id;
         rock::clear(id);
-        stopwatch::clear();
+        roll::clear();
         hitfreeze::clear();
         rumble::stop();
         bossride::clear();
@@ -3729,6 +3724,34 @@ fn frame(data: &FD4TaskData) {
         let aim = combat::aim(&m.state, &targets);
         // the enemy a falling Mario drifts onto, and the big bodies the camera keeps out of
         let home = combat::home(&m.state, &targets);
+        // the enemy the wall strike would fly at (roll.rs): near, in sight, the locked one first
+        let strike = (roll::strikes_left() && (m.state.action & 0x800 != 0 || m.state.action == roll::ACT_ER_ROLL))
+            .then(|| {
+                let me = glam::Vec3::new(here.0, here.1 + 0.6, here.2);
+                let cands: Vec<roll::Cand> = targets
+                    .iter()
+                    .filter(|t| t.hostile && !t.is_prop() && !t.friendly())
+                    .filter(|t| t.shootable().is_some_and(|h| !swing::is_down(h) && !carry::is_carried(h)))
+                    .map(|t| {
+                        let feet = glam::Vec3::new(t.er.0, t.er.1, t.er.2);
+                        roll::Cand {
+                            key: t.key(),
+                            chest: feet + glam::Vec3::Y * (t.height * scale() * 0.5).min(1.2),
+                            gap: ((feet - me).with_y(0.0).length() - t.radius * scale()).max(0.0),
+                        }
+                    })
+                    .collect();
+                let havok = unsafe { eldenring::cs::CSHavokMan::instance() }.ok();
+                let clear = |c: &roll::Cand| {
+                    let d = c.chest - me;
+                    havok
+                        .as_ref()
+                        .and_then(|h| h.phys_world.cast_ray(RAY_FILTER, &HavokPosition(me.x, me.y, me.z, 0.0), eldenring::position::PositionDelta(d.x, d.y, d.z), player_ref))
+                        .is_none()
+                };
+                roll::strike_target(&cands, combat::sticky(), clear).map(|c| collision::er_to_sm(m.origin, &HavokPosition(c.chest.x, c.chest.y, c.chest.z, 0.0)))
+            })
+            .flatten();
         lakitu::set_big(combat::big_bodies(&targets));
         let focus = combat::fight_focus(&m.state, &targets);
         // (the Star Calibur wants someone ahead)
@@ -4043,28 +4066,10 @@ fn frame(data: &FD4TaskData) {
         }
         // (in the middle of one of the weapons' moves too: the new one comes in swinging, moves.rs;
         // not while a fireball is being thrown)
-        let kit_held = inputs.button_z != 0 && traps::crouching(m.state.action);
-        {
-            // LT + L1 while crouching: the stopwatch (stopwatch.rs)
-            static LB_HELD: AtomicBool = AtomicBool::new(false);
-            static LB_KIT: AtomicBool = AtomicBool::new(false);
-            let was = LB_HELD.swap(l_hammer, Ordering::Relaxed);
-            if kit_held && l_hammer && !was && fire_allowed && !big {
-                let feet = to_er(m.origin, m.state.position);
-                let facing = glam::Vec3::new(-m.state.face_angle.sin(), 0.0, m.state.face_angle.cos());
-                stopwatch::use_it(glam::Vec3::new(feet.0, feet.1, feet.2), facing, m.origin);
-            }
-            // (pressed for the stopwatch, L1 is the kit's until it's let go: no weapon switch on
-            // its release)
-            LB_KIT.store(l_hammer && (LB_KIT.load(Ordering::Relaxed) || kit_held), Ordering::Relaxed);
-            if LB_KIT.load(Ordering::Relaxed) {
-                l_hammer = false;
-            }
-        }
         // LB + RB together: Star Power, or with it on the STAR BLAST (starpower.rs); the two are the
         // chord's then (no weapon switch on L1's release, no fireball off RB's)
         {
-            let free = fire_allowed && !kit_held && !m.dead && !big;
+            let free = fire_allowed && !m.dead && !big;
             let (pressed, eat) = starpower::chord(l_hammer, b_fire, free, m.ticks);
             if eat {
                 m.moves.cancel_lb();
@@ -4094,7 +4099,7 @@ fn frame(data: &FD4TaskData) {
                 starpower::blasted(me + glam::Vec3::Y * 0.9, worth, hits.len());
             }
         }
-        if let Some(w) = m.moves.switch_weapon(l_hammer && !kit_held, hands_free && !big && !rock::active() && !bossride::active() && !colossus::active() && !odm::active() && !cannon::holds() && !m.dead && !m.fire.throwing(m.ticks), m.state.action, m.ticks) {
+        if let Some(w) = m.moves.switch_weapon(l_hammer, hands_free && !big && !rock::active() && !bossride::active() && !colossus::active() && !odm::active() && !cannon::holds() && !m.dead && !m.fire.throwing(m.ticks), m.state.action, m.ticks) {
             hammer::set_out(w == weapons::HAMMER);
             chomp::set_out(w == weapons::CHOMP);
             sword::set_out(w == weapons::SWORD);
@@ -4283,32 +4288,6 @@ fn frame(data: &FD4TaskData) {
                 m.hook.rethrow();
             }
         }
-        let kit_on = inputs.button_z != 0 && traps::crouching(m.state.action) && fire_allowed && !interacting && !big && !carry::holding() && !swing::holding() && !RIDING.load(Ordering::Relaxed);
-        let kit_request = m.traps.input(kit_on, [x_move, y_move, b_dash, b_fire], m.ticks);
-        hud::set_kit(kit_on.then(|| m.traps.ready()));
-        // a button that went down for the kit stays the kit's until it's let go (held on, it
-        // reached the dash, the fireball or the boomerang once the throw began)
-        {
-            static KIT_HELD: Mutex<[bool; 4]> = Mutex::new([false; 4]);
-            let mut held = KIT_HELD.lock().unwrap_or_else(|e| e.into_inner());
-            let now = [x_move, y_move, b_dash, b_fire];
-            for k in 0..4 {
-                held[k] = now[k] && (held[k] || kit_on);
-            }
-            if held[0] {
-                x_move = false;
-                inputs.button_b = 0;
-            }
-            if held[1] {
-                y_move = false;
-            }
-            if held[2] {
-                b_dash = false;
-            }
-            if held[3] {
-                b_fire = false;
-            }
-        }
         let hold_y = y_move;
         // timing (timing.rs): A and X as pressed; an X just after a blow landed is a "NICE!"
         let a_pressed = timing::buttons(inputs.button_a != 0, inputs.button_b != 0, m.ticks);
@@ -4424,6 +4403,11 @@ fn frame(data: &FD4TaskData) {
         let _perf10 = perf::span(perf::MOVES);
         // (the raw push of the stick: the hammer's B is a guard with it still, a roll with it pushed)
         m.moves.set_raw_stick((inputs.stick_x * inputs.stick_x + inputs.stick_y * inputs.stick_y).sqrt().min(1.0));
+        // (rolling, X is the tackle's and Y nothing: libsm64's roll reads them, not the moves)
+        if m.state.action == roll::ACT_ER_ROLL {
+            x_move = false;
+            y_move = false;
+        }
         // (L2 for the sword's pogo: not one going with the hook or R3)
         let z_alone = inputs.button_z != 0 && !b_hook && !r3;
         let moved = m.moves.tick(
@@ -4475,7 +4459,8 @@ fn frame(data: &FD4TaskData) {
         if weapon_on == weapons::SWORD && sword::owns_b(m.state.action) {
             inputs.button_b = 0;
         }
-        let request = kit_request.or(moved);
+        // (the roll's hits: off a big body, the wall strike's pop-up)
+        let request = roll::take_request().or(moved);
         // the boulder off something big
         let request = request.or_else(|| rock::take_bounce(m.state.velocity).map(moves::Request::Velocity));
         // off the spring: up, higher than any jump
@@ -4612,6 +4597,50 @@ fn frame(data: &FD4TaskData) {
                 inputs.button_z = 0;
             }
         }
+        // L2's roll (roll.rs): a fresh L2 on his feet rolls (not one going with the hook or R3);
+        // a ground pound's landing rolls on with the stick pushed or springs up with A; SM64's wall
+        // kick with an enemy near is the wall strike. On the ground SM64's own Z (crouch, crouch
+        // slide, crawl) is never his any more: L2 there is the roll's alone
+        let roll_since = roll::tick(m.state.action);
+        let roll_start = {
+            static L2_WAS: AtomicBool = AtomicBool::new(false);
+            let fresh = l2_held && !L2_WAS.swap(l2_held, Ordering::Relaxed);
+            let a = m.state.action;
+            let on_foot = !m.dead
+                && !RIDING.load(Ordering::Relaxed)
+                && !FOLLOWING.load(Ordering::Relaxed)
+                && yoshi::ridden().is_none()
+                && !mega::active()
+                && !rock::active()
+                && !bossride::active()
+                && !karting::holds()
+                && !colossus::active()
+                && !cannon::holds()
+                && !odm::active();
+            let stick = (inputs.stick_x * inputs.stick_x + inputs.stick_y * inputs.stick_y).sqrt().min(1.0);
+            let mut req = None;
+            if on_foot {
+                if a == roll::ACT_GROUND_POUND_LAND {
+                    req = match roll::pound_exit(roll_since, stick, a_pressed) {
+                        Some(roll::PoundExit::Roll) => Some(moves::Request::Action(roll::ACT_ER_ROLL, roll::FROM_POUND)),
+                        Some(roll::PoundExit::Jump) => Some(moves::Request::Leap { up: roll::POUND_JUMP_UP, forward: 0.0, yaw: m.state.face_angle, flip: true }),
+                        None => None,
+                    };
+                } else if a == roll::ACT_WALL_KICK_AIR && roll_since == 0 && strike.is_some() {
+                    req = Some(moves::Request::Action(roll::ACT_ER_WALL_STRIKE, 0));
+                } else if fresh && !b_hook && !r3 && roll::may_start(a) && !carry::holding() && !swing::holding() {
+                    req = Some(moves::Request::Action(roll::ACT_ER_ROLL, roll::FROM_TUCK));
+                } else if a == roll::ACT_ER_ROLL && roll_since < roll::TUCK && b_hook {
+                    // (the hook's pull with L2: the tuck gives way to it)
+                    req = Some(moves::Request::Action(roll::ACT_IDLE, 0));
+                }
+                if a & 0x800 == 0 && a & 0x1C0 <= 0x040 && a != roll::ACT_ER_ROLL {
+                    inputs.button_z = 0;
+                }
+            }
+            req
+        };
+        let request = request.or(roll_start);
         let leash_fix = LEASH_FIX.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|(_, t)| t.wrapping_add(1) == m.ticks).map(|(p, _)| collision::er_to_sm(m.origin, &HavokPosition(p.x, p.y, p.z, 0.0)));
         // the blows whose health the mod takes itself (not SM64's knockback), cut now (tough.rs;
         // SM64 cuts its own); let go by an enemy a moment ago, read once for both
@@ -4883,6 +4912,10 @@ fn frame(data: &FD4TaskData) {
             match home {
                 Some((x, z)) => unsafe { sm64::sm64_er_set_home(1, x, z) },
                 None => unsafe { sm64::sm64_er_set_home(0, 0.0, 0.0) },
+            }
+            match strike {
+                Some([x, y, z]) => unsafe { sm64::sm64_er_set_strike(1, x, y, z) },
+                None => unsafe { sm64::sm64_er_set_strike(0, 0.0, 0.0, 0.0) },
             }
             if rested {
                 unsafe { sm64::sm64_set_mario_health(id, 0x880) };
@@ -5270,6 +5303,8 @@ fn frame(data: &FD4TaskData) {
                     {
                         let me = player_ref.chr_ins.modules.physics.position;
                         m.combat.wall_splats(&targets, &hits, glam::Vec3::new(me.0, me.1, me.2), m.ticks, ray);
+                        // (L2's roll or tackle with a drop right behind a regular one: over the edge)
+                        m.combat.ring_outs(&targets, &hits, glam::Vec3::new(me.0, me.1, me.2), m.ticks, ray);
                     }
                     let _perf12 = perf::span(perf::FIREBALL);
                     m.fire.set_playing(m.moves.script.active().filter(|_| script::is_script(state.action)));

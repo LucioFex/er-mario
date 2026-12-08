@@ -102,8 +102,8 @@ pub fn held_dir(face: f32, yaw: f32, pitch: f32) -> Vec3 {
 /// on his feet, in the air and in its moves. SM64 keeps its B where it's something else (a stroke
 /// in the water, letting go of a pole or a ledge, a cutscene, a shell).
 pub fn owns_b(action: u32) -> bool {
-    // (the Rock Mushroom's boulder rams on B, whatever is in hand)
-    if action == crate::rock::ACT_ER_ROCK {
+    // (the Rock Mushroom's boulder rams on B, whatever is in hand; the roll's B is its tackle)
+    if action == crate::rock::ACT_ER_ROCK || action == crate::roll::ACT_ER_ROLL {
         return false;
     }
     const GROUP_MASK: u32 = 0x1C0;

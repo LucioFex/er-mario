@@ -96,10 +96,10 @@ over (its fall damage as always).
 
 ### 8. Removed
 
-- The trap kit: `traps.rs` and `stopwatch.rs`, their inputs, HUD, attacks (`Slip`, `ShellHit`,
-  `Bomb`, `Boing`, the stopwatch's), their checks elsewhere (`stopwatch::frozen`, …). Kit models
-  used by nothing else are dropped only if that doesn't change the assets build; otherwise they stay
-  unused.
+- The trap kit on foot: its LT-crouched inputs and HUD. `traps.rs` itself stays (the kart's items,
+  karting.rs, and the sword's Ricochet Bolt, bolt.rs, use it); `stopwatch.rs` (on foot only) is
+  deleted with its checks elsewhere (`stopwatch::frozen`, …). The kit models stay (the kart draws
+  them; the assets build is untouched).
 - SM64's ground Z: crouch, crouch slide, crawl, the slide kick from a crouch slide. L2 on the ground
   is only ever the roll (or nothing, where the roll isn't allowed).
 

@@ -120,7 +120,7 @@ pub fn tick(combat: &mut Combat, player: &ChrIns, origin: [f32; 3], tick: u32) {
                 worker::call("max blow", move |_| unsafe { sm64::sm64_play_sound_volume(s, if last { 0.9 } else { 0.5 }) });
                 // the last: whatever it can lift goes up
                 if last {
-                    for t in near.iter().filter(|t| t.shootable().is_some_and(|h| combat::liftable(h) && !crate::stopwatch::frozen(h))) {
+                    for t in near.iter().filter(|t| t.shootable().is_some_and(|h| combat::liftable(h))) {
                         let h = t.shootable().copied();
                         if let Some(h) = h {
                             if (Vec3::new(t.er.0, t.er.1 + 1.0, t.er.2) - at).length() < FLURRY_REACH + 0.5 {
@@ -212,7 +212,7 @@ fn cyclone(feet: Vec3, combat: &mut Combat, player: &ChrIns, origin: [f32; 3], t
     let mut up = 0;
     for t in &near {
         let Some(h) = t.shootable().copied() else { continue };
-        if !combat::liftable(&h) || crate::stopwatch::frozen(&h) || (Vec3::new(t.er.0, t.er.1, t.er.2) - feet).with_y(0.0).length() > CYCLONE_REACH {
+        if !combat::liftable(&h) || (Vec3::new(t.er.0, t.er.1, t.er.2) - feet).with_y(0.0).length() > CYCLONE_REACH {
             continue;
         }
         if crate::juggle::try_launch(&h, feet, t.radius * crate::scale(), t.height * crate::scale(), true, false, true) {

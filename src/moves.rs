@@ -79,11 +79,11 @@ const ACT_ER_LEAP: u32 = 0x0080_0897;
 /// act_er_rise)
 pub const ACT_ER_RISE: u32 = 0x0080_089D;
 /// the combos' moves
-const COMBO_ACTIONS: [u32; 25] = [
+const COMBO_ACTIONS: [u32; 27] = [
     ACT_ER_UPPERCUT, ACT_ER_METEOR, ACT_ER_HAMMER_AIR, ACT_ER_HAMMER, ACT_ER_HAMMER_SLAM, ACT_ER_HAMMER_FLURRY, ACT_ER_HAMMER_GOLF,
     ACT_ER_FIRE_PALM, ACT_ER_METEOR_LAND, ACT_ER_CHAIN, ACT_ER_SHELL, ACT_ER_AIR_COMBO, ACT_ER_HAMMER_LAUNCH, ACT_ER_THROW, ACT_ER_CHOMP,
     ACT_ER_CHOMP_SPIN, ACT_ER_AIR_THROW, ACT_ER_CHOMP_AIR, ACT_ER_MIKIRI, ACT_ER_BONK, crate::rock::ACT_ER_ROCK, ACT_ER_HOME_RUN,
-    ACT_ER_SWING_KICK, ACT_ER_LEAP, ACT_ER_RISE,
+    ACT_ER_SWING_KICK, ACT_ER_LEAP, ACT_ER_RISE, crate::roll::ACT_ER_ROLL, crate::roll::ACT_ER_WALL_STRIKE,
 ];
 /// L1 held this long (ticks): back to the fists
 const L1_HOLD: u32 = 12;
@@ -231,6 +231,10 @@ pub enum Hit {
     Pound,
     Rise,
     HammerRise,
+    /// L2's roll (roll.rs): rolling into them, the tackle out of it, the wall kick strike
+    Roll,
+    Tackle,
+    WallKick,
 }
 
 impl Hit {
@@ -239,7 +243,7 @@ impl Hit {
         [
             Hammer, HammerSmash, SmashWave, Quake, Flurry, FlurryEnd, GolfDrag, Golf, HammerAir, Uppercut, UppercutTop, Meteor, MeteorLand, Palm, PalmBurst, Chain,
             ChainEnd, Shell, Air, Launch, Chomp, ChompSpin, ChompEnd, ChompAir, ChompLaunch, Mikiri, Bonk, Rock, RockSlam, HomeRun, SwingKick,
-            HammerWide, QuakeBig, Titan, Pound, Rise, HammerRise,
+            HammerWide, QuakeBig, Titan, Pound, Rise, HammerRise, Roll, Tackle, WallKick,
         ]
             .get((v as usize).wrapping_sub(1))
             .copied()

@@ -31,8 +31,9 @@ const MEET: f32 = 0.9;
 const YANK_MAX: f32 = 1.2;
 
 enum Kind {
-    /// its speed, who it bowled over (itself first), its landing's damage (% of max HP)
-    HomeRun { vel: Vec3, bowled: Vec<u64>, landing: f32 },
+    /// its speed, who it bowled over (itself first), its landing's damage (% of max HP); thrown over
+    /// an edge (roll.rs's ring-out): Some, and whether the fall finishes it (out of reach too)
+    HomeRun { vel: Vec3, bowled: Vec<u64>, landing: f32, ring: Option<bool> },
     /// pulled to `to` (the other's body, or the middle), the other one's key
     Yank { to: Vec3, other: u64 },
 }
@@ -68,7 +69,7 @@ pub fn is_flying(h: &FieldInsHandle) -> bool {
 /// The home run: `h` batted away along `dir` (horizontal). False if it can't go.
 pub fn home_run(h: &FieldInsHandle, dir: Vec3) -> bool {
     // (co-op guest: the host owns the enemies)
-    if crate::coop::guest() || is_flying(h) || crate::stopwatch::frozen(h) || !combat::liftable(h) || combat::hands_off(h) {
+    if crate::coop::guest() || is_flying(h) || !combat::liftable(h) || combat::hands_off(h) {
         return false;
     }
     let Some(pos) = feet_of(h) else { return false };
@@ -79,15 +80,16 @@ pub fn home_run(h: &FieldInsHandle, dir: Vec3) -> bool {
         mob: *h,
         pos,
         since: Instant::now(),
-        kind: Kind::HomeRun { vel: dir * BAT_SPEED + Vec3::Y * BAT_UP, bowled: vec![key(h)], landing: LANDING_PCT },
+        kind: Kind::HomeRun { vel: dir * BAT_SPEED + Vec3::Y * BAT_UP, bowled: vec![key(h)], landing: LANDING_PCT, ring: None },
     });
     crate::style::callout("HOME RUN!", Some(pos + Vec3::Y * 2.0), [1.0, 0.85, 0.3], true, 4.0);
     true
 }
 
-/// The stopwatch's release (stopwatch.rs): `h` flies off along `dir` at `speed` (m/s), bowling over
-/// whoever it meets like the home run.
-pub fn launch(h: &FieldInsHandle, dir: Vec3, speed: f32) -> bool {
+/// The ring-out (roll.rs): `h` thrown over the edge along `dir` at `speed` and `up` (m/s), bowling
+/// over whoever it meets like the home run; its landing takes `landing` % of its max HP, or
+/// finishes it (`kill`: a deep drop, an abyss; also if it never lands in reach).
+pub fn ring_out(h: &FieldInsHandle, dir: Vec3, speed: f32, up: f32, landing: f32, kill: bool) -> bool {
     if crate::coop::guest() || is_flying(h) || !combat::liftable(h) {
         return false;
     }
@@ -98,7 +100,7 @@ pub fn launch(h: &FieldInsHandle, dir: Vec3, speed: f32) -> bool {
         mob: *h,
         pos,
         since: Instant::now(),
-        kind: Kind::HomeRun { vel: dir * speed + Vec3::Y * (BAT_UP * speed / BAT_SPEED).min(BAT_UP * 1.3), bowled: vec![key(h)], landing: LANDING_PCT },
+        kind: Kind::HomeRun { vel: dir * speed + Vec3::Y * up, bowled: vec![key(h)], landing, ring: Some(kill) },
     });
     true
 }
@@ -107,7 +109,7 @@ pub fn launch(h: &FieldInsHandle, dir: Vec3, speed: f32) -> bool {
 /// over whoever it meets like the home run, landing with `landing` % of its max HP. False if it
 /// can't fly (it's just let go then).
 pub fn throw(h: &FieldInsHandle, dir: Vec3, speed: f32, up: f32, landing: f32) -> bool {
-    if crate::coop::guest() || is_flying(h) || crate::stopwatch::frozen(h) {
+    if crate::coop::guest() || is_flying(h) {
         return false;
     }
     let Some(pos) = feet_of(h) else { return false };
@@ -117,7 +119,7 @@ pub fn throw(h: &FieldInsHandle, dir: Vec3, speed: f32, up: f32, landing: f32) -
         mob: *h,
         pos,
         since: Instant::now(),
-        kind: Kind::HomeRun { vel: dir * speed + Vec3::Y * up, bowled: vec![key(h)], landing },
+        kind: Kind::HomeRun { vel: dir * speed + Vec3::Y * up, bowled: vec![key(h)], landing, ring: None },
     });
     true
 }
@@ -191,7 +193,7 @@ pub fn update(dt: f32, origin: [f32; 3], player: &ChrIns, combat: &mut Combat, t
     let dt = dt.min(0.05);
     // (who crashed into whom this frame: each tether's pair once)
     let mut crashed: Vec<u64> = Vec::new();
-    let mut landed: Vec<(FieldInsHandle, f32)> = Vec::new();
+    let mut landed: Vec<(FieldInsHandle, f32, bool)> = Vec::new();
     let positions: Vec<(u64, Vec3)> = flying.iter().map(|f| (key(&f.mob), f.pos)).collect();
     flying.retain_mut(|f| {
         if feet_of(&f.mob).is_none() {
@@ -202,14 +204,14 @@ pub fn update(dt: f32, origin: [f32; 3], player: &ChrIns, combat: &mut Combat, t
         }
         let age = f.since.elapsed().as_secs_f32();
         let (next, keep) = match &mut f.kind {
-            Kind::HomeRun { vel, bowled, landing: share } => {
+            Kind::HomeRun { vel, bowled, landing: share, ring } => {
                 vel.y -= BAT_GRAVITY * dt;
                 let next = f.pos + *vel * dt;
                 // whoever it meets on the way goes down too
                 let near = combat::nearby(&HavokPosition(next.x, next.y, next.z, 0.0), 3.0, origin);
                 for (i, t) in near.iter().enumerate() {
                     let Some(h) = t.shootable() else { continue };
-                    if bowled.contains(&t.key()) || is_flying_in(&positions, t.key()) || crate::stopwatch::frozen(h) {
+                    if bowled.contains(&t.key()) || is_flying_in(&positions, t.key()) {
                         continue;
                     }
                     let foot = Vec3::new(t.er.0, t.er.1 + 0.6, t.er.2);
@@ -233,9 +235,14 @@ pub fn update(dt: f32, origin: [f32; 3], player: &ChrIns, combat: &mut Combat, t
                 };
                 match landing {
                     Some(at) => {
-                        landed.push((f.mob, *share));
+                        landed.push((f.mob, *share, ring.unwrap_or(false)));
                         crate::impact::thud(at);
                         (at, false)
+                    }
+                    // (over an edge and out of reach: the fall's end all the same)
+                    None if age >= BAT_MAX && ring.is_some() => {
+                        landed.push((f.mob, *share, ring.unwrap_or(false)));
+                        (next, false)
                     }
                     None => (next, age < BAT_MAX),
                 }
@@ -294,8 +301,12 @@ pub fn update(dt: f32, origin: [f32; 3], player: &ChrIns, combat: &mut Combat, t
         flying.append(&mut guard);
         *guard = flying;
     }
-    for (mob, pct) in landed {
-        combat::impact_soft(combat, &mob, pct, tick);
+    for (mob, pct, kill) in landed {
+        if kill {
+            combat::impact(combat, &mob, 100.0, tick);
+        } else {
+            combat::impact_soft(combat, &mob, pct, tick);
+        }
     }
 }
 

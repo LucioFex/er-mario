@@ -39,8 +39,6 @@ const SHELL_LIFE: f32 = 8.0;
 const SPRING_LIFE: f32 = 15.0;
 const FUSE: f32 = 2.0;
 const AWAY: f32 = 20.0;
-/// Y held this long (ticks) with LT: the red shell
-const RED_HOLD: u32 = 8;
 /// a shell's speed (m/s), its hits before it's gone, how fast the red one turns (rad/s)
 const GREEN_SPEED: f32 = 10.0;
 const RED_SPEED: f32 = 8.0;
@@ -75,8 +73,6 @@ const KART_FADE: f32 = 1.0;
 /// the blast's reach (m); the spring's super jump (SM64 units per tick up)
 const BLAST: f32 = 3.5;
 const SPRING_JUMP: f32 = 76.0;
-/// the throw is let go this soon after it was asked for (ticks), or it's dropped
-const THROW_WAIT: u32 = 30;
 
 // SM64's sounds (audio_defines.h)
 const SOUND_BUZZ: i32 = 0x700E_0081;
@@ -153,8 +149,6 @@ pub struct Traps {
     bomb: f32,
     spring: f32,
     born: Instant,
-    held: [bool; 4],
-    y_since: Option<u32>,
     /// a throw asked for: what, since when (it goes out when Mario's throw lets go)
     pending: Option<(Kind, u32)>,
     /// Mario landed on the spring: his jump, for the next tick
@@ -215,8 +209,6 @@ impl Traps {
             bomb: 0.0,
             spring: 0.0,
             born: Instant::now(),
-            held: [false; 4],
-            y_since: None,
             pending: None,
             bounce: None,
             bounced_at: -10.0,
@@ -245,55 +237,6 @@ impl Traps {
             Kind::Bomb => self.bomb <= now && !self.items.iter().any(|i| i.kind == Kind::Bomb),
             Kind::Spring => self.spring <= now,
         }
-    }
-
-    /// Game thread, every SM64 tick: whether the kit is up (LT held, crouching, hands free), X, Y,
-    /// B and RB held. The throw to start, if any.
-    pub fn input(&mut self, on: bool, buttons: [bool; 4], tick: u32) -> Option<moves::Request> {
-        let pressed: Vec<bool> = (0..4).map(|k| buttons[k] && !self.held[k]).collect();
-        let released_y = !buttons[1] && self.held[1];
-        self.held = buttons;
-        if !on {
-            self.y_since = None;
-            return None;
-        }
-        if self.pending.is_some_and(|(_, at)| tick.wrapping_sub(at) > THROW_WAIT) {
-            self.pending = None;
-        }
-        if self.pending.is_some() {
-            return None;
-        }
-        if pressed[1] {
-            self.y_since = Some(tick);
-        }
-        let kind = if pressed[0] {
-            Some(Kind::Banana)
-        } else if pressed[2] {
-            Some(Kind::Bomb)
-        } else if pressed[3] {
-            Some(Kind::Spring)
-        } else if let Some(since) = self.y_since {
-            // a tap: the green shell; held: the red
-            if released_y {
-                self.y_since = None;
-                Some(Kind::Green)
-            } else if tick.wrapping_sub(since) >= RED_HOLD {
-                self.y_since = None;
-                Some(Kind::Red)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        let kind = kind?;
-        if !self.available(kind) {
-            sound(SOUND_BUZZ, 0.5);
-            log(format!("traps: {kind:?} not ready"));
-            return None;
-        }
-        self.pending = Some((kind, tick));
-        Some(moves::Request::Action(moves::ACT_ER_THROW, kind.throw()))
     }
 
     /// The spring's super jump, if Mario just landed on it (applied before the next SM64 tick).

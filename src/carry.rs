@@ -57,7 +57,7 @@ fn try_pick_up(h: &FieldInsHandle, radius_m: f32, height_m: f32) -> bool {
     if chr.modules.data.hp <= 0 {
         return false;
     }
-    if crate::bat::is_flying(h) || crate::stopwatch::frozen(h) {
+    if crate::bat::is_flying(h) {
         return false;
     }
     log(format!("carry: picked up an enemy ({radius_m:.1} x {height_m:.1} m)"));

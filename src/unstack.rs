@@ -64,7 +64,7 @@ fn busy(h: &FieldInsHandle) -> bool {
         || crate::bat::is_flying(h)
         || crate::swing::is_down(h)
         || crate::swing::busy_with(h)
-        || crate::stopwatch::frozen(h)
+       
         || crate::bossride::is_ridden(h)
         || combat::hands_off(h)
 }

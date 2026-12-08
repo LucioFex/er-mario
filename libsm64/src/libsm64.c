@@ -1100,6 +1100,18 @@ SM64_LIB_FN void sm64_er_set_home(int active, float x, float z)
     er_home_z = z;
 }
 
+extern int er_strike_on;
+extern f32 er_strike_x, er_strike_y, er_strike_z;
+
+/** er-mario: the wall kick strike's target (roll.rs): an enemy's chest, on while one may go */
+SM64_LIB_FN void sm64_er_set_strike(int active, float x, float y, float z)
+{
+    er_strike_on = active;
+    er_strike_x = x;
+    er_strike_y = y;
+    er_strike_z = z;
+}
+
 /** er-mario: the special cap ends (next tick, with SM64's own music change), or right away
  * (another one goes on next) */
 SM64_LIB_FN void sm64_er_end_cap(int32_t marioId, int now)

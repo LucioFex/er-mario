@@ -418,19 +418,6 @@ pub struct PartnerHud {
 const MAX_PARTNERS: usize = 3;
 static PARTNERS: Mutex<[Option<PartnerHud>; MAX_PARTNERS]> = Mutex::new([None; MAX_PARTNERS]);
 
-/// The trap kit while it's up (LT held, crouching): how ready each of its buttons' things is
-/// (X, Y, B, RB; 1 ready), and since when it's up.
-static KIT: Mutex<Option<([f32; 4], Instant)>> = Mutex::new(None);
-
-pub fn set_kit(ready: Option<[f32; 4]>) {
-    let mut k = KIT.lock().unwrap_or_else(|e| e.into_inner());
-    *k = match (ready, k.take()) {
-        (Some(r), Some((_, since))) => Some((r, since)),
-        (Some(r), None) => Some((r, Instant::now())),
-        (None, _) => None,
-    };
-}
-
 /// Co-op, ours: down for the partner to revive (over our head, the seconds left); the partner too
 /// far off (m, leash.rs).
 static COOP: Mutex<(Option<(Vec3, u8)>, Option<f32>)> = Mutex::new((None, None));
@@ -2369,68 +2356,6 @@ impl ImguiRenderLoop for Overlay {
                 crate::lakitu::HudState::Far => image(IMG_ARROW_DOWN, x + 4.0 * px, y + 16.0 * px, 8.0 * px, 8.0 * px),
                 crate::lakitu::HudState::FirstPerson => image(IMG_ARROW_UP, x + 4.0 * px, y - 8.0 * px, 8.0 * px, 8.0 * px),
                 crate::lakitu::HudState::Near => {}
-            }
-        }
-
-        // the trap kit (LT held while crouching): its four things in a diamond like the pad's buttons
-        // (X left, Y up, B right, RB below), popping in, bright when ready, a filling ring while not
-        if let Some((ready, since)) = *KIT.lock().unwrap_or_else(|e| e.into_inner()) {
-            let t = since.elapsed().as_secs_f32();
-            let pop = (t / 0.15).min(1.0);
-            let pop = 1.0 - (1.0 - pop) * (1.0 - pop);
-            let (cx, cy) = (size[0] * 0.5, size[1] * 0.72);
-            let s = 22.0 * px * (0.6 + 0.4 * pop);
-            let gap = 26.0 * px * pop;
-            let spots = [(-gap, 0.0), (0.0, -gap), (gap, 0.0), (0.0, gap)];
-            let names = ["X", "Y", "B", "RB"];
-            // (the stopwatch in its middle: LT + L1)
-            {
-                let r = crate::stopwatch::ready();
-                let on = r >= 1.0;
-                let rr = s * 0.42;
-                let col = |a: f32| imgui::ImColor32::from_rgba_f32s(0.75, 0.88, 1.0, a * pop);
-                dl.add_circle([cx, cy], rr, imgui::ImColor32::from_rgba_f32s(0.0, 0.0, 0.0, 0.45 * pop)).filled(true).build();
-                dl.add_circle([cx, cy], rr, col(if on { 0.95 } else { 0.35 })).thickness(px * 1.6).build();
-                let hand = -std::f32::consts::FRAC_PI_2 + r.clamp(0.0, 1.0) * std::f32::consts::TAU;
-                dl.add_line([cx, cy], [cx + hand.cos() * rr * 0.75, cy + hand.sin() * rr * 0.75], col(1.0)).thickness(px * 1.4).build();
-                dl.add_line([cx, cy], [cx, cy - rr * 0.5], col(1.0)).thickness(px * 1.4).build();
-                // (its button in the free corner up and right of it, clear of Y and B)
-                let g = 5.0 * px;
-                for (i, ch) in "LB".chars().enumerate() {
-                    if let Some(id) = glyph_for(ch) {
-                        let lx = cx + rr * 0.9 + i as f32 * g * 0.8;
-                        let ly = cy - rr * 1.4 - g;
-                        dl.add_image(textures[id], [lx, ly], [lx + g, ly + g]).col([1.0, 1.0, 1.0, 0.8 * pop]).build();
-                    }
-                }
-            }
-            for k in 0..4 {
-                let (x, y) = (cx + spots[k].0, cy + spots[k].1);
-                let on = ready[k] >= 1.0;
-                dl.add_circle([x, y], s * 0.72, imgui::ImColor32::from_rgba_f32s(0.0, 0.0, 0.0, 0.45 * pop)).filled(true).build();
-                if !on {
-                    // (the wait: an arc filling round it)
-                    let n = (24.0 * ready[k].clamp(0.0, 1.0)) as usize;
-                    let pts: Vec<[f32; 2]> = (0..=n).map(|i| {
-                        let a = -std::f32::consts::FRAC_PI_2 + i as f32 / 24.0 * std::f32::consts::TAU;
-                        [x + a.cos() * s * 0.72, y + a.sin() * s * 0.72]
-                    }).collect();
-                    if pts.len() > 1 {
-                        dl.add_polyline(pts, imgui::ImColor32::from_rgba_f32s(1.0, 0.85, 0.3, 0.8 * pop)).thickness(px * 1.5).build();
-                    }
-                }
-                let alpha = if on { pop } else { 0.35 * pop };
-                let bob = if on { (t * 4.0 + k as f32).sin() * px * 0.8 } else { 0.0 };
-                dl.add_image(textures[IMG_KIT + k], [x - s * 0.5, y - s * 0.5 + bob], [x + s * 0.5, y + s * 0.5 + bob]).col([1.0, 1.0, 1.0, alpha]).build();
-                // (its button under it, small)
-                let g = 6.0 * px;
-                let label = names[k];
-                for (i, ch) in label.chars().enumerate() {
-                    if let Some(id) = glyph_for(ch) {
-                        let lx = x - label.len() as f32 * g * 0.4 + i as f32 * g * 0.8;
-                        dl.add_image(textures[id], [lx, y + s * 0.55], [lx + g, y + s * 0.55 + g]).col([1.0, 1.0, 1.0, 0.8 * pop]).build();
-                    }
-                }
             }
         }
 

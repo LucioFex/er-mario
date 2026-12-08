@@ -33,7 +33,6 @@ pub const LIGHT: usize = 19;
 pub const CAMERA_UPDATE: usize = 20;
 pub const STANCES: usize = 21;
 pub const CARRY: usize = 22;
-pub const STOPWATCH: usize = 23;
 pub const BAT: usize = 24;
 pub const BOSSRIDE: usize = 25;
 pub const STATUS: usize = 26;

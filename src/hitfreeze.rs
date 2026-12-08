@@ -45,7 +45,7 @@ pub fn hold_for(stop: u32, boss: bool) -> Option<(u32, f32)> {
 
 /// Game thread: Mario's blow with a hit-stop of `stop` SM64 ticks landed on `h`.
 pub fn struck(h: &FieldInsHandle, stop: u32) {
-    if crate::coop::guest() || crate::stopwatch::frozen(h) || crate::juggle::is_juggled(h) || crate::bat::is_flying(h) || crate::knock::is_flying(h) || crate::carry::is_carried(h) || crate::swing::is_down(h) {
+    if crate::coop::guest() || crate::juggle::is_juggled(h) || crate::bat::is_flying(h) || crate::knock::is_flying(h) || crate::carry::is_carried(h) || crate::swing::is_down(h) {
         return;
     }
     let Ok(wcm) = (unsafe { WorldChrMan::instance_mut() }) else { return };

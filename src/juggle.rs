@@ -169,7 +169,7 @@ fn lift(h: &FieldInsHandle, mario: Vec3, radius_m: f32, height_m: f32, regular: 
     if crate::coop::guest() {
         return false;
     }
-    if refusal(radius_m, height_m, regular, stunned).is_some() || crate::stopwatch::frozen(h) {
+    if refusal(radius_m, height_m, regular, stunned).is_some() {
         return false;
     }
     let mut up = UP.lock().unwrap_or_else(|e| e.into_inner());
@@ -266,7 +266,7 @@ pub fn pull(h: &FieldInsHandle, air: bool, radius_m: f32, medium: bool) -> bool 
 /// `lurch`: a big one's yank, the arc a short step on the ground. False if it can't be moved now.
 pub fn sling(h: &FieldInsHandle, arc: crate::chompslam::Arc, lurch: bool) -> bool {
     // (co-op guest: the host owns the enemies)
-    if crate::coop::guest() || crate::stopwatch::frozen(h) {
+    if crate::coop::guest() {
         return false;
     }
     let Ok(wcm) = (unsafe { WorldChrMan::instance() }) else { return false };
@@ -373,7 +373,7 @@ pub fn bounce_speed(height: f32) -> f32 {
 /// for a bigger one, or when it is not here to bounce; Capped for one already bounced once.
 pub fn ground_bounce(h: &FieldInsHandle, radius_m: f32, height_m: f32, regular: bool) -> Otg {
     // (co-op guest: the host owns the enemies)
-    if crate::coop::guest() || refusal(radius_m, height_m, regular, false).is_some() || crate::stopwatch::frozen(h) {
+    if crate::coop::guest() || refusal(radius_m, height_m, regular, false).is_some() {
         return Otg::Refused;
     }
     let mut up = UP.lock().unwrap_or_else(|e| e.into_inner());

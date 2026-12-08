@@ -65,6 +65,9 @@ enum ErHit {
     ER_HIT_POUND,
     ER_HIT_RISE,
     ER_HIT_HAMMER_RISE,
+    ER_HIT_ROLL,
+    ER_HIT_TACKLE,
+    ER_HIT_WALL_KICK,
 };
 
 /* (same bits as moves.rs FX_*) */
@@ -3296,6 +3299,405 @@ s32 act_er_swing_kick(struct MarioState *m) {
         return set_mario_action(m, er_air_attack(), 0);
     }
     if (t >= ER_SWING_KICK_END) {
+        return set_mario_action(m, ACT_FREEFALL, 0);
+    }
+    return FALSE;
+}
+
+/* ---- the roll (roll.rs): L2 on the ground, Odyssey's -------------------------------------- */
+
+/* a tuck (ticks: R3 / RT in it are the grab's / the hook's, Rust ends it), then the ball: its speed
+ * on top of what he had, how long it rolls, the boosts (L2 again), its top, where it ends */
+#define ER_ROLL_TUCK 4
+#define ER_ROLL_TIME 24
+#define ER_ROLL_START 40.0f
+#define ER_ROLL_KICK 12.0f
+#define ER_ROLL_BOOST 10.0f
+#define ER_ROLL_BOOSTS 3
+#define ER_ROLL_TOP 72.0f
+#define ER_ROLL_END 12.0f
+/* rolling into someone hits from this fast; the slope's push, the friction, the steering a tick */
+#define ER_ROLL_HIT 16.0f
+#define ER_ROLL_SLOPE 4.5f
+#define ER_ROLL_FRICTION 0.99f
+#define ER_ROLL_STEER 0x700
+/* into a wall this fast with an enemy near: the wall kick strike; off a crest this fast: a ramp
+ * launch; in the air at most this long, or falling this fast, before SM64's fall takes over */
+#define ER_ROLL_WALL_STRIKE 24.0f
+#define ER_ROLL_RAMP 40.0f
+#define ER_ROLL_AIR_MAX 20
+#define ER_ROLL_FALL 50.0f
+/* the ball's radius (the tuck's centre over his feet), the spin a tick at most (radians) */
+#define ER_ROLL_RADIUS 40.0f
+#define ER_ROLL_SPIN_MAX 0.785f
+/* the tackle: how long, its brake a tick, its blow's ticks */
+#define ER_TACKLE_TIME 12
+#define ER_TACKLE_BRAKE 0.92f
+#define ER_TACKLE_HITS 9
+
+#define ER_ROLL_GROUND 0
+#define ER_ROLL_AIR 1
+#define ER_ROLL_TACKLE 2
+#define ER_ROLL_TUCKED 3
+
+/** the wall strike's target (Rust, roll.rs: an enemy's chest), on while one may go */
+int er_strike_on = 0;
+f32 er_strike_x = 0.0f;
+f32 er_strike_y = 0.0f;
+f32 er_strike_z = 0.0f;
+
+static s32 sErRollBoosts = 0;
+static s32 sErRollLeft = 0;
+static s32 sErRollAir = 0;
+static f32 sErRollSpin = 0.0f;
+static f32 sErRollEntry = 0.0f;
+
+/** The ball spinning round its centre (the tuck's), not round his feet: after the step. */
+static void er_roll_draw(struct MarioState *m, f32 speed) {
+    struct GraphNodeObject *g = &m->marioObj->header.gfx;
+    f32 step = speed / ER_ROLL_RADIUS;
+    f32 s, c;
+    if (step > ER_ROLL_SPIN_MAX) {
+        step = ER_ROLL_SPIN_MAX;
+    }
+    sErRollSpin += step;
+    if (sErRollSpin > 6.2831853f) {
+        sErRollSpin -= 6.2831853f;
+    }
+    s = sinf(sErRollSpin);
+    c = cosf(sErRollSpin);
+    // (positive pitch tips him forward: the head goes ahead and down, his centre held still)
+    g->angle[0] = (s16)(s32)(sErRollSpin * 10430.378f);
+    g->angle[1] = m->faceAngle[1];
+    g->angle[2] = 0;
+    g->pos[0] = m->pos[0] - ER_ROLL_RADIUS * s * sins(m->faceAngle[1]);
+    g->pos[1] = m->pos[1] + ER_ROLL_RADIUS - ER_ROLL_RADIUS * c;
+    g->pos[2] = m->pos[2] - ER_ROLL_RADIUS * s * coss(m->faceAngle[1]);
+}
+
+/** Off he rolls, along where he faces, at `speed`. */
+static void er_roll_go(struct MarioState *m, f32 speed) {
+    if (speed > ER_ROLL_TOP) {
+        speed = ER_ROLL_TOP;
+    }
+    m->actionState = ER_ROLL_GROUND;
+    sErRollLeft = ER_ROLL_TIME;
+    m->vel[0] = sins(m->faceAngle[1]) * speed;
+    m->vel[2] = coss(m->faceAngle[1]) * speed;
+    m->forwardVel = speed;
+    set_mario_animation(m, MARIO_ANIM_START_CROUCHING);
+    set_anim_to_frame(m, 8);
+    er_sound_soft(SOUND_ACTION_SPIN, 0.5f);
+    er_move_fx |= ER_FX_LAUNCH;
+    m->particleFlags |= PARTICLE_DUST;
+}
+
+/** A out of the roll: SM64's long jump with the roll's speed (its 48 lifted). */
+static s32 er_roll_long_jump(struct MarioState *m, f32 speed) {
+    f32 v = speed * 1.1f;
+    if (v > ER_ROLL_TOP) {
+        v = ER_ROLL_TOP;
+    }
+    set_jumping_action(m, ACT_LONG_JUMP, 0);
+    mario_set_forward_vel(m, v);
+    return TRUE;
+}
+
+/** Out of the roll into his feet, the speed kept (at most a run's). */
+static s32 er_roll_end(struct MarioState *m, f32 speed) {
+    mario_set_forward_vel(m, speed > 32.0f ? 32.0f : speed);
+    if (m->input & INPUT_NONZERO_ANALOG) {
+        return set_mario_action(m, ACT_WALKING, 0);
+    }
+    return set_mario_action(m, speed > 8.0f ? ACT_DECELERATING : ACT_IDLE, 0);
+}
+
+/**
+ * The roll (Super Mario Odyssey's): L2 on the ground (roll.rs starts it; arg 0 from a tuck, 1 out
+ * of a ground pound's landing, 2 landing out of a wall strike or a ramp). A ball where the stick
+ * points, faster down slopes, steered; L2 again boosts it (3 a roll); A is a long jump with its
+ * speed, X the tackle (a slide kick), B the dash (moves.rs). Into a wall with an enemy near it's
+ * the wall kick strike; off a crest at speed a ramp launch. Rolling into enemies hits them.
+ */
+s32 act_er_roll(struct MarioState *m) {
+    s32 t = m->actionTimer++;
+    f32 vx, vz, speed;
+
+    if (t == 0) {
+        sErRollBoosts = 0;
+        sErRollAir = 0;
+        sErRollSpin = 0.0f;
+        sErRollEntry = m->forwardVel;
+        if (m->actionArg == 0) {
+            m->actionState = ER_ROLL_TUCKED;
+            set_mario_anim_with_accel(m, MARIO_ANIM_START_CROUCHING, 0x18000);
+        } else {
+            if (m->input & INPUT_NONZERO_ANALOG) {
+                m->faceAngle[1] = m->intendedYaw;
+            }
+            er_roll_go(m, m->actionArg == 1 ? 52.0f : (m->forwardVel > 24.0f ? m->forwardVel : 24.0f));
+        }
+    }
+    // the tuck: squashed into a ball, his way on; A: the backflip (stick still) or the long jump
+    if (m->actionState == ER_ROLL_TUCKED) {
+        if (m->input & INPUT_A_PRESSED) {
+            if (m->input & INPUT_NONZERO_ANALOG) {
+                m->faceAngle[1] = m->intendedYaw;
+                return er_roll_long_jump(m, sErRollEntry > ER_ROLL_START ? sErRollEntry : ER_ROLL_START);
+            }
+            return set_jumping_action(m, ACT_BACKFLIP, 0);
+        }
+        mario_set_forward_vel(m, sErRollEntry * 0.85f);
+        if (perform_ground_step(m) == GROUND_STEP_LEFT_GROUND) {
+            return set_mario_action(m, ACT_FREEFALL, 0);
+        }
+        er_body_squash = 0.85f;
+        if (t + 1 >= ER_ROLL_TUCK) {
+            if (m->input & INPUT_NONZERO_ANALOG) {
+                m->faceAngle[1] = m->intendedYaw;
+            }
+            er_roll_go(m, (sErRollEntry > ER_ROLL_START ? sErRollEntry : ER_ROLL_START) + ER_ROLL_KICK);
+        }
+        return FALSE;
+    }
+    vx = m->vel[0];
+    vz = m->vel[2];
+    speed = sqrtf(vx * vx + vz * vz);
+
+    // the tackle: a slide kick out of the ball, braking
+    if (m->actionState == ER_ROLL_TACKLE) {
+        s32 k = ER_TACKLE_TIME - sErRollLeft;
+        speed *= ER_TACKLE_BRAKE;
+        mario_set_forward_vel(m, speed);
+        if (k < ER_TACKLE_HITS) {
+            er_move_hit = ER_HIT_TACKLE;
+        }
+        if (k >= 5 && (m->input & INPUT_A_PRESSED)) {
+            return set_jumping_action(m, ACT_JUMP, 0);
+        }
+        switch (perform_ground_step(m)) {
+            case GROUND_STEP_LEFT_GROUND:
+                return set_mario_action(m, ACT_FREEFALL, 0);
+            case GROUND_STEP_HIT_WALL:
+                mario_set_forward_vel(m, 0.0f);
+                break;
+        }
+        if (--sErRollLeft <= 0) {
+            return er_roll_end(m, speed);
+        }
+        return FALSE;
+    }
+
+    if (m->actionState == ER_ROLL_GROUND) {
+        // L2 again: a boost
+        if ((m->input & INPUT_Z_PRESSED) && sErRollBoosts < ER_ROLL_BOOSTS) {
+            sErRollBoosts++;
+            speed += ER_ROLL_BOOST;
+            if (speed > ER_ROLL_TOP) {
+                speed = ER_ROLL_TOP;
+            }
+            sErRollLeft = ER_ROLL_TIME;
+            er_sound_soft(SOUND_ACTION_SPIN, 0.4f);
+            er_move_fx |= ER_FX_SPIN;
+            m->particleFlags |= PARTICLE_DUST;
+        }
+        if (m->input & INPUT_A_PRESSED) {
+            return er_roll_long_jump(m, speed);
+        }
+        if (m->input & INPUT_B_PRESSED) {
+            m->actionState = ER_ROLL_TACKLE;
+            sErRollLeft = ER_TACKLE_TIME;
+            set_mario_animation(m, MARIO_ANIM_SLIDE_KICK);
+            er_shout(m);
+            er_sound(m, SOUND_ACTION_TERRAIN_STEP + (SOUND_TERRAIN_DEFAULT << 16));
+            vec3s_set(m->marioObj->header.gfx.angle, 0, m->faceAngle[1], 0);
+            return FALSE;
+        }
+        // the stick steers the ball
+        if (m->input & INPUT_NONZERO_ANALOG) {
+            s16 d = (s16)(m->intendedYaw - m->faceAngle[1]);
+            m->faceAngle[1] += d > ER_ROLL_STEER ? ER_ROLL_STEER : (d < -ER_ROLL_STEER ? -ER_ROLL_STEER : d);
+        }
+        vx = sins(m->faceAngle[1]) * speed;
+        vz = coss(m->faceAngle[1]) * speed;
+        // down the slope it's on, faster; up it, slower; a little slower all the time
+        if (m->floor != NULL) {
+            vx += m->floor->normal.x * ER_ROLL_SLOPE;
+            vz += m->floor->normal.z * ER_ROLL_SLOPE;
+        }
+        vx *= ER_ROLL_FRICTION;
+        vz *= ER_ROLL_FRICTION;
+        speed = sqrtf(vx * vx + vz * vz);
+        if (speed > ER_ROLL_TOP * 1.3f) {
+            vx *= ER_ROLL_TOP * 1.3f / speed;
+            vz *= ER_ROLL_TOP * 1.3f / speed;
+            speed = ER_ROLL_TOP * 1.3f;
+        }
+        if (speed > 2.0f) {
+            m->faceAngle[1] = atan2s(vz, vx);
+        }
+        m->vel[0] = vx;
+        m->vel[2] = vz;
+        m->slideVelX = vx;
+        m->slideVelZ = vz;
+        m->forwardVel = speed;
+        switch (perform_ground_step(m)) {
+            case GROUND_STEP_LEFT_GROUND:
+                if (speed <= ER_ROLL_RAMP) {
+                    mario_set_forward_vel(m, speed);
+                    return set_mario_action(m, ACT_FREEFALL, 0);
+                }
+                // off a crest at speed: the ramp launch, the ball flies on
+                m->actionState = ER_ROLL_AIR;
+                m->vel[1] = speed * 0.35f > 30.0f ? 30.0f : speed * 0.35f;
+                sErRollAir = 0;
+                er_sound_soft(SOUND_ACTION_SPIN, 0.45f);
+                break;
+            case GROUND_STEP_HIT_WALL:
+                if (speed > ER_ROLL_WALL_STRIKE && er_strike_on) {
+                    return set_mario_action(m, ACT_ER_WALL_STRIKE, 0);
+                }
+                er_rock_bounce(m, &m->vel[0], &m->vel[2]);
+                speed = sqrtf(m->vel[0] * m->vel[0] + m->vel[2] * m->vel[2]);
+                if (speed > 2.0f) {
+                    m->faceAngle[1] = atan2s(m->vel[2], m->vel[0]);
+                }
+                break;
+        }
+        if (speed > ER_ROLL_HIT && er_move_hit == ER_HIT_NONE) {
+            er_move_hit = ER_HIT_ROLL;
+        }
+        // its rumble: soft taps, faster the faster it rolls
+        if (speed > 6.0f && t % (speed > 48.0f ? 4 : 6) == 0) {
+            er_sound_soft(SOUND_ACTION_TERRAIN_STEP + (SOUND_TERRAIN_DEFAULT << 16), 0.18f);
+        }
+        if (--sErRollLeft <= 0 || speed < ER_ROLL_END) {
+            return er_roll_end(m, speed);
+        }
+    } else {
+        // in the air off a crest: X is the flying kick at an enemy near (or SM64's dive)
+        sErRollAir++;
+        if (m->input & INPUT_B_PRESSED) {
+            if (er_strike_on) {
+                return set_mario_action(m, ACT_ER_WALL_STRIKE, 0);
+            }
+            mario_set_forward_vel(m, speed);
+            return set_mario_action(m, ACT_DIVE, 0);
+        }
+        switch (perform_air_step(m, 0)) {
+            case AIR_STEP_LANDED:
+                m->actionState = ER_ROLL_GROUND;
+                m->vel[1] = 0.0f;
+                er_sound_soft(SOUND_ACTION_TERRAIN_LANDING + (SOUND_TERRAIN_DEFAULT << 16), 0.5f);
+                m->particleFlags |= PARTICLE_DUST;
+                if (sErRollLeft < 8) {
+                    sErRollLeft = 8;
+                }
+                break;
+            case AIR_STEP_HIT_WALL:
+                if (speed > ER_ROLL_WALL_STRIKE && er_strike_on) {
+                    return set_mario_action(m, ACT_ER_WALL_STRIKE, 0);
+                }
+                er_rock_bounce(m, &m->vel[0], &m->vel[2]);
+                break;
+            case AIR_STEP_HIT_LAVA_WALL:
+                lava_boost_on_wall(m);
+                return TRUE;
+        }
+        if (m->actionState == ER_ROLL_AIR && (sErRollAir > ER_ROLL_AIR_MAX || m->vel[1] < -ER_ROLL_FALL)) {
+            mario_set_forward_vel(m, speed);
+            return set_mario_action(m, ACT_FREEFALL, 0);
+        }
+        if (speed > ER_ROLL_HIT && er_move_hit == ER_HIT_NONE) {
+            er_move_hit = ER_HIT_ROLL;
+        }
+        sErRollLeft--;
+    }
+    er_roll_draw(m, speed);
+    return FALSE;
+}
+
+/* the wall strike's flight: ticks by the distance (at most), gravity a tick, the bounce after a hit */
+#define ER_STRIKE_MIN_T 8
+#define ER_STRIKE_MAX_T 30
+#define ER_STRIKE_SPEED 60.0f
+#define ER_STRIKE_BOUNCE_T 10
+static s32 sErStrikeT = 0;
+
+/**
+ * The wall kick strike (roll.rs): off a wall (rolled into, or SM64's wall kick) into a flying kick
+ * along an arc to the enemy Rust picked (er_strike_*). Landed, he rolls on; a hit pops him back up
+ * (arg 1, Rust asks for it) for the air string.
+ */
+s32 act_er_wall_strike(struct MarioState *m) {
+    s32 t = m->actionTimer++;
+    if (m->actionArg == 1) {
+        if (t == 0) {
+            m->vel[1] = 36.0f;
+            mario_set_forward_vel(m, -8.0f);
+            set_mario_animation(m, MARIO_ANIM_BACKFLIP);
+        }
+        m->vel[0] = sins(m->faceAngle[1]) * m->forwardVel;
+        m->vel[2] = coss(m->faceAngle[1]) * m->forwardVel;
+        switch (perform_air_step(m, 0)) {
+            case AIR_STEP_LANDED:
+                return set_mario_action(m, ACT_FREEFALL_LAND, 0);
+            case AIR_STEP_HIT_LAVA_WALL:
+                lava_boost_on_wall(m);
+                return TRUE;
+        }
+        if (t >= ER_STRIKE_BOUNCE_T) {
+            return set_mario_action(m, ACT_FREEFALL, 0);
+        }
+        return FALSE;
+    }
+    if (t == 0) {
+        f32 dx = er_strike_x - m->pos[0];
+        f32 dy = er_strike_y - m->pos[1];
+        f32 dz = er_strike_z - m->pos[2];
+        f32 d = sqrtf(dx * dx + dz * dz);
+        s32 n = (s32)(d / ER_STRIKE_SPEED);
+        if (n < ER_STRIKE_MIN_T) {
+            n = ER_STRIKE_MIN_T;
+        }
+        if (n > ER_STRIKE_MAX_T) {
+            n = ER_STRIKE_MAX_T;
+        }
+        sErStrikeT = n;
+        if (d > 1.0f) {
+            m->faceAngle[1] = atan2s(dz, dx);
+        }
+        m->vel[0] = dx / n;
+        m->vel[2] = dz / n;
+        // (gravity takes 4 a tick: up enough to come down on it at its tick)
+        m->vel[1] = (dy + 2.0f * n * n) / n;
+        if (m->vel[1] > 80.0f) {
+            m->vel[1] = 80.0f;
+        }
+        m->forwardVel = d / n;
+        set_mario_animation(m, MARIO_ANIM_AIR_KICK);
+        er_sound(m, SOUND_ACTION_BONK);
+        er_sound(m, SOUND_MARIO_YAHOO);
+        m->particleFlags |= PARTICLE_VERTICAL_STAR;
+        er_move_fx |= ER_FX_SPIN;
+    }
+    if (t >= 2) {
+        er_move_hit = ER_HIT_WALL_KICK;
+    }
+    switch (perform_air_step(m, 0)) {
+        case AIR_STEP_LANDED: {
+            f32 flat = sqrtf(m->vel[0] * m->vel[0] + m->vel[2] * m->vel[2]);
+            mario_set_forward_vel(m, flat > 30.0f ? 30.0f : flat);
+            return set_mario_action(m, ACT_ER_ROLL, 2);
+        }
+        case AIR_STEP_HIT_WALL:
+            mario_set_forward_vel(m, 0.0f);
+            return set_mario_action(m, ACT_FREEFALL, 0);
+        case AIR_STEP_HIT_LAVA_WALL:
+            lava_boost_on_wall(m);
+            return TRUE;
+    }
+    if (t > sErStrikeT + 8) {
         return set_mario_action(m, ACT_FREEFALL, 0);
     }
     return FALSE;

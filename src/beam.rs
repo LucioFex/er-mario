@@ -69,7 +69,7 @@ fn bursting(count: &HashMap<u64, u32>) -> Vec<u64> {
 /// Moves a regular enemy `h` (busy with nothing of the mod's) by `by` along the ground, unless a wall
 /// is there (`ray` from its chest).
 fn shove(wcm: &mut WorldChrMan, h: &eldenring::cs::FieldInsHandle, by: Vec3, ray: &impl Fn(Vec3, Vec3) -> Option<Vec3>) {
-    let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h) || crate::stopwatch::frozen(h);
+    let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h);
     if !combat::liftable(h) || busy {
         return;
     }
@@ -321,7 +321,7 @@ impl Beam {
                     if let Ok(wcm) = unsafe { WorldChrMan::instance_mut() } {
                         for &i in &inside {
                             let Some(h) = near[i].shootable() else { continue };
-                            let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h) || crate::stopwatch::frozen(h);
+                            let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h);
                             if !combat::liftable(h) || busy {
                                 continue;
                             }
@@ -342,7 +342,7 @@ impl Beam {
                     if let Ok(wcm) = unsafe { WorldChrMan::instance_mut() } {
                         for &i in &inside {
                             let Some(h) = near[i].shootable() else { continue };
-                            let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h) || crate::stopwatch::frozen(h);
+                            let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h);
                             if !combat::liftable(h) || busy {
                                 continue;
                             }

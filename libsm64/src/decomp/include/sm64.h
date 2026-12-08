@@ -254,6 +254,8 @@
 // er-mario: the dash (pad B), on the ground
 #define ACT_ER_DASH                    0x0002047B // (0x07B | ACT_FLAG_MOVING | ACT_FLAG_INVULNERABLE)
 #define ACT_ER_ROCK                    0x0080047C // (0x07C | ACT_FLAG_MOVING | ACT_FLAG_ATTACKING) the Rock Mushroom's boulder
+#define ACT_ER_ROLL                    0x0080047E // (0x07E | ACT_FLAG_MOVING | ACT_FLAG_ATTACKING) L2's roll (roll.rs)
+#define ACT_ER_WALL_STRIKE             0x008008B7 // (0x0B7 | ACT_FLAG_AIR | ACT_FLAG_ATTACKING) off a wall, a flying kick at an enemy
 #define ACT_ER_DASH_END                0x0000047D // (0x07D | ACT_FLAG_MOVING) the dash's slide to a stop (not invulnerable)
 
 // group 0x080: airborne actions

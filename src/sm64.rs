@@ -193,6 +193,8 @@ unsafe extern "C" {
     /// er-mario patch: how far that enemy is beyond a blow's reach (units): an aimed blow lunges
     pub fn sm64_er_set_aim_gap(gap: f32);
     pub fn sm64_er_set_home(active: i32, x: f32, z: f32);
+    /// the wall kick strike's target (roll.rs): an enemy's chest (SM64 units), on while one may go
+    pub fn sm64_er_set_strike(active: i32, x: f32, y: f32, z: f32);
     pub fn sm64_er_set_stomp(vel: f32, vel_a: f32);
     pub fn sm64_er_end_cap(id: i32, now: i32);
     pub fn sm64_er_set_music_volume(volume: f32);

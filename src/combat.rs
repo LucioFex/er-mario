@@ -273,6 +273,11 @@ pub enum Attack {
     ChompSlam,
     ChompSlamLand,
     ChompYank,
+    /// L2's roll (Part 15, roll.rs): rolling into them, the tackle out of it (a slide kick), the
+    /// wall kick strike off a wall. On the late codes (206 on: LATE_CODES)
+    Roll,
+    RollTackle,
+    WallKick,
 }
 
 /// Every attack but the fireball's levels, in a fixed order: their codes on the wire (coop.rs).
@@ -313,6 +318,9 @@ const CODES: [Attack; 199] = [
 /// the fireball's levels: this plus the level
 const FIRE_CODE: u8 = 200;
 const FIRE_MAX: u8 = FIRE_CODE + 5;
+/// the attacks added once CODES was full (after the fireball's levels); only ever add at the end
+const LATE_CODE: u8 = FIRE_MAX + 1;
+const LATE_CODES: [Attack; 3] = [Attack::Roll, Attack::RollTackle, Attack::WallKick];
 /// not an attack: an impact's flat share (`impact`), the share as the hit's scale
 pub const IMPACT_CODE: u8 = 199;
 
@@ -324,13 +332,19 @@ impl Attack {
     pub fn code(self) -> u8 {
         match self {
             Attack::Fire(level) => FIRE_CODE.saturating_add(level),
-            a => CODES.iter().position(|&c| c == a).map_or(u8::MAX, |i| i as u8),
+            a => CODES
+                .iter()
+                .position(|&c| c == a)
+                .map(|i| i as u8)
+                .or_else(|| LATE_CODES.iter().position(|&c| c == a).map(|i| LATE_CODE + i as u8))
+                .unwrap_or(u8::MAX),
         }
     }
 
     pub fn from_code(code: u8) -> Option<Attack> {
         match code {
             FIRE_CODE..=FIRE_MAX => Some(Attack::Fire(code - FIRE_CODE)),
+            LATE_CODE.. => LATE_CODES.get((code - LATE_CODE) as usize).copied(),
             _ => CODES.get(code as usize).copied(),
         }
     }
@@ -376,6 +390,9 @@ impl Attack {
             // (the Mikiri staggers like a ground pound: it's what it's for)
             Attack::Mikiri => Attack::GroundPound.spec(),
             Attack::Bonk => Attack::Stomp.spec(),
+            // L2's roll: bowling them over like the boulder, the tackle a sweep, the wall strike a kick
+            Attack::Roll | Attack::RollTackle => Attack::Sweep.spec(),
+            Attack::WallKick => Attack::Kick.spec(),
             // (the banana and the shells on the sweep's bullet: the one knockdown() turns into a
             // knockdown for a moment)
             Attack::Slip | Attack::ShellHit => Attack::Sweep.spec(),
@@ -554,6 +571,11 @@ impl Attack {
             // the boulder: bowling them over is the point (a regular enemy in about ten), its slam
             Attack::Rock => (9.0, "damage_rock"),
             Attack::RockSlam => (16.0, "damage_rock_slam"),
+            // L2's roll (roll.rs): the roll sets them up (bowled up, knocked down), the tackle and
+            // the wall strike are its blows
+            Attack::Roll => (5.0, "damage_roll"),
+            Attack::RollTackle => (9.0, "damage_roll_tackle"),
+            Attack::WallKick => (12.0, "damage_wall_kick"),
             // the hook's moves: setting things up more than hurting (the flight and the crash are
             // the show), the swing kick a strong blow for the risk of the swing
             Attack::HomeRun => (14.0, "damage_home_run"),
@@ -752,7 +774,7 @@ impl Attack {
 
     /// A blow that drives him back hard enough to slam him into a wall right behind (WALL!).
     pub fn splats(self) -> bool {
-        matches!(self, Attack::SuperPunch(_) | Attack::Dropkick | Attack::IceRocket(_))
+        matches!(self, Attack::SuperPunch(_) | Attack::Dropkick | Attack::IceRocket(_) | Attack::RollTackle | Attack::WallKick)
     }
 
     /// A status going off on him (element.rs): no blow of Mario's, none of a blow's bonuses.
@@ -864,6 +886,9 @@ impl Attack {
             Attack::Bomb => 1.2,
             Attack::Rock => 1.0,
             Attack::RockSlam => 1.2,
+            Attack::Roll => 1.0,
+            Attack::RollTackle => 1.2,
+            Attack::WallKick => 1.3,
             Attack::HomeRun | Attack::Bowled | Attack::Tether => 1.0,
             Attack::SwingKick => 1.3,
             Attack::MaxFlurry | Attack::MaxUpper | Attack::MaxQuake | Attack::MaxCyclone | Attack::MaxStarCut => 1.3,
@@ -968,6 +993,10 @@ impl Attack {
             Attack::MaxFlurry | Attack::MaxUpper | Attack::MaxQuake | Attack::MaxCyclone | Attack::MaxStarCut => 1,
             // (one bowling a second: it rolls on over them)
             Attack::Rock => 30,
+            // (once a roll, once a tackle, once a strike)
+            Attack::Roll => 30,
+            Attack::RollTackle => 12,
+            Attack::WallKick => 20,
             Attack::FireSweep | Attack::Ember | Attack::Trample | Attack::VenomCloud | Attack::Frostbite | Attack::Hemorrhage | Attack::PoisonTick | Attack::Shock | Attack::ShockArc(_) => 1,
             // (the sword's bolts come on their own pace: bolt.rs)
             Attack::Bolt(_) | Attack::BoltBlast | Attack::Javelin(_) | Attack::Storm | Attack::StormEnd => 1,
@@ -1376,7 +1405,7 @@ pub struct Target {
     pub er: HavokPosition,
     pub sm: [f32; 3],
     /// an enemy Mario's punches turn to (not a friendly NPC, an ally or a prop)
-    hostile: bool,
+    pub(crate) hostile: bool,
 }
 
 /// The blows that landed on each enemy lately: (enemy, the blow's code) -> the tick it landed.
@@ -1756,7 +1785,7 @@ fn sword_shove(attack: Attack) -> Option<f32> {
 /// A regular enemy `h` (not a boss, not juggled, carried or flying) moved `dist` m straight away
 /// from Mario at `me` along the ground, if nothing's in its way.
 fn shove_back(h: &FieldInsHandle, me: glam::Vec3, dist: f32) {
-    let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h) || crate::stopwatch::frozen(h);
+    let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h);
     if !liftable(h) || busy {
         return;
     }
@@ -2842,6 +2871,10 @@ const ROCK_SLAM_RADIUS: f32 = 280.0;
 /// the home run's swing in front (a bat's reach), the swing kick's all round him
 const HOME_RUN_REACH: f32 = 230.0;
 const SWING_KICK_RADIUS: f32 = 140.0;
+/// L2's roll (roll.rs): the ball's reach around him, the tackle's ahead, the wall strike's around
+const ROLL_RADIUS: f32 = 80.0;
+const TACKLE_REACH: f32 = 160.0;
+const WALL_KICK_RADIUS: f32 = 130.0;
 
 /// SM64's facing (yaw) as a drive lands (the Golf Swing's, the Fire Palm's push): combo_hits notes
 /// it, the fling reads it.
@@ -3027,6 +3060,9 @@ fn combo_hits(state: &sm64::SM64MarioState, targets: &[([f32; 3], f32, f32, usiz
         Hit::RockSlam => (Attack::RockSlam, Reach::Around(me, ROCK_SLAM_RADIUS)),
         Hit::HomeRun => (Attack::HomeRun, Reach::Front(HOME_RUN_REACH)),
         Hit::SwingKick => (Attack::SwingKick, Reach::Around(me, SWING_KICK_RADIUS)),
+        Hit::Roll => (Attack::Roll, Reach::Around(me, ROLL_RADIUS)),
+        Hit::Tackle => (Attack::RollTackle, Reach::Front(TACKLE_REACH)),
+        Hit::WallKick => (Attack::WallKick, Reach::Around(me, WALL_KICK_RADIUS)),
     };
     reached(state, targets, reach, attack, swing)
 }
@@ -3216,11 +3252,6 @@ impl Combat {
         // them after 0.5 s
         self.finishing.retain(|key, (handle, t)| {
             let Some(chr) = unsafe { WorldChrMan::instance_mut() }.ok().and_then(|w| w.chr_ins_by_handle_mut(handle)) else { return false };
-            // (stopped in time: it's finished once time runs again)
-            if crate::stopwatch::frozen(handle) {
-                *t = tick;
-                return true;
-            }
             // (2 only while a real blow is on its way, see below)
             let probing = PROBES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| p.get(key).is_some_and(|p| p.fired.is_some()));
             if chr.modules.data.hp != 1 && !(probing && chr.modules.data.hp == 2) {
@@ -3365,12 +3396,12 @@ impl Combat {
                 // (the hammer's launcher sends them flying high up instead, for Mario to jump after)
                 let me = player.modules.physics.position;
                 let me = glam::Vec3::new(me.0, me.1, me.2);
-                // stopped in time (stopwatch.rs): the blow's momentum builds up, nothing moves it
-                let stopped = crate::stopwatch::frozen(handle);
-                if stopped {
-                    let heavy = attack.finisher() || matches!(attack, Attack::GroundPound | Attack::Quake | Attack::HammerSmash | Attack::Hammer | Attack::HammerWide | Attack::Bonk | Attack::SwingKick | Attack::OdmStrike | Attack::StarBlast | Attack::CannonPound | Attack::KartBump);
-                    crate::stopwatch::struck(handle, me, glam::Vec3::new(target.er.0, target.er.1, target.er.2), heavy);
-                } else if matches!(attack, Attack::Uppercut | Attack::UppercutTop | Attack::Launch | Attack::RangUpper | Attack::ChompLaunch | Attack::Rise | Attack::HammerRise | Attack::SwordRise | Attack::SwordLauncher | Attack::FistFlurryEnd | Attack::FrenzyEnd) && !hands_off(handle) {
+                let roll_size = (attack == Attack::Roll).then(|| crate::juggle::pull_size(handle, target.radius * crate::scale(), target.height * crate::scale()));
+                // (L2's roll bowls a small one up; its tackle launches as the launchers do)
+                if (matches!(attack, Attack::Uppercut | Attack::UppercutTop | Attack::Launch | Attack::RangUpper | Attack::ChompLaunch | Attack::Rise | Attack::HammerRise | Attack::SwordRise | Attack::SwordLauncher | Attack::FistFlurryEnd | Attack::FrenzyEnd | Attack::RollTackle)
+                    || roll_size == Some(crate::juggle::PullSize::Small))
+                    && !hands_off(handle)
+                {
                     let regular = liftable(handle);
                     let stunned = !regular && (crate::swing::is_open(handle) || crate::swing::toughness_of(handle).is_some_and(|(now, max)| max > 0.0 && now <= 0.0));
                     let high = matches!(attack, Attack::Launch | Attack::RangUpper | Attack::ChompLaunch);
@@ -3630,6 +3661,18 @@ impl Combat {
                     let big = !liftable(handle) || target.radius * crate::scale() > 0.9;
                     crate::rock::rolled_into(target.key, glam::Vec3::new(target.er.0, target.er.1 + 0.6, target.er.2), big, glam::Vec3::new(me.0, me.1, me.2));
                 }
+                // L2's roll (roll.rs): off a big body Mario flips back, three regular ones bowled
+                // over in one roll are a STRIKE!; the wall strike landed pops him back up
+                if attack == Attack::Roll {
+                    if crate::juggle::pull_size(handle, target.radius * crate::scale(), target.height * crate::scale()) == crate::juggle::PullSize::Big {
+                        crate::roll::bounce_off();
+                    } else if crate::roll::bowled(target.key) {
+                        crate::style::callout("STRIKE!", Some(chest + glam::Vec3::Y), [1.0, 0.85, 0.3], true, 5.0);
+                    }
+                }
+                if attack == Attack::WallKick && crate::roll::struck() {
+                    crate::style::callout("WALL KICK!", Some(chest), [1.0, 0.7, 0.3], true, 3.0);
+                }
                 if attack == Attack::Mikiri && crate::timing::mikiri_landed() {
                     crate::style::witch_time(crate::timing::MIKIRI_SLOW);
                     crate::style::callout("MIKIRI!", Some(chest), [0.7, 0.9, 1.0], true, crate::style::MIKIRI_POINTS);
@@ -3679,7 +3722,7 @@ impl Combat {
             // one per enemy every BULLET_EVERY ticks; none for the burn, the steps, the cyclone,
             // the hook or the tongue)
             let light = attack.continuous() || matches!(attack, Attack::Trample | Attack::ChompSpin | Attack::Hook | Attack::Tongue);
-            let heavy = attack.finisher() || matches!(attack, Attack::GroundPound | Attack::Quake | Attack::MeteorLand | Attack::Launch | Attack::UppercutTop | Attack::Fire(3..) | Attack::Ice(3..) | Attack::Dark(3..) | Attack::Venom(3..) | Attack::Mikiri | Attack::Bonk | Attack::Slip | Attack::ShellHit | Attack::Bomb | Attack::RockSlam | Attack::HomeRun | Attack::Bowled | Attack::Tether | Attack::SwingKick | Attack::RideCrash | Attack::BrosAttack | Attack::Sigil | Attack::OdmStrike | Attack::StarBlast | Attack::CannonPound | Attack::KartBump);
+            let heavy = attack.finisher() || matches!(attack, Attack::GroundPound | Attack::Quake | Attack::MeteorLand | Attack::Launch | Attack::UppercutTop | Attack::Fire(3..) | Attack::Ice(3..) | Attack::Dark(3..) | Attack::Venom(3..) | Attack::Mikiri | Attack::Bonk | Attack::Slip | Attack::ShellHit | Attack::Bomb | Attack::RockSlam | Attack::HomeRun | Attack::Bowled | Attack::Tether | Attack::SwingKick | Attack::RideCrash | Attack::BrosAttack | Attack::Sigil | Attack::OdmStrike | Attack::StarBlast | Attack::CannonPound | Attack::KartBump | Attack::WallKick);
             let due = self.bullet_at.get(&target.key).is_none_or(|&t| tick.wrapping_sub(t) >= BULLET_EVERY);
             if light || swing < 1.0 || !(heavy || due) {
                 continue;
@@ -3691,7 +3734,10 @@ impl Combat {
             // the banana, the shells, the boulder, the hook's crashes knock a regular enemy down
             // (the game's own knockdown: a bullet of its own)
             // (and the hammer's heaviest blows: the smash, the charged quakes, the giant one)
-            let knock = matches!(attack, Attack::Slip | Attack::ShellHit | Attack::Rock | Attack::Bowled | Attack::Tether | Attack::HammerSmash | Attack::QuakeBig | Attack::Titan | Attack::FlurryEnd)
+            // (L2's roll: a medium one goes down, a small one went up)
+            let rolled_down = attack == Attack::Roll
+                && target.handle.as_ref().is_some_and(|h| crate::juggle::pull_size(h, target.radius * crate::scale(), target.height * crate::scale()) == crate::juggle::PullSize::Medium);
+            let knock = (matches!(attack, Attack::Slip | Attack::ShellHit | Attack::Rock | Attack::Bowled | Attack::Tether | Attack::HammerSmash | Attack::QuakeBig | Attack::Titan | Attack::FlurryEnd) || rolled_down)
                 && target.handle.as_ref().is_some_and(liftable)
                 && self.knocked.get(&target.key).is_none_or(|&t| tick.wrapping_sub(t) >= KNOCK_EVERY);
             if knock {
@@ -3738,6 +3784,37 @@ impl Combat {
                 crate::swing::add_stance(&handle, WALL_POISE);
             }
             self.extra_share(&handle, attack, WALL_BONUS, tick);
+        }
+    }
+
+    /// L2's ring-out (roll.rs): a regular enemy the roll or its tackle struck this tick, with a drop
+    /// right behind it (away from Mario at `me`), goes over the edge; its landing hurts by the drop,
+    /// a deep one or an abyss finishes it. `ray(from, to)`: the map's first hit.
+    pub fn ring_outs(&mut self, targets: &[Target], hits: &[(usize, Attack, bool)], me: glam::Vec3, tick: u32, ray: impl Fn(glam::Vec3, glam::Vec3) -> Option<glam::Vec3>) {
+        if crate::coop::guest() {
+            return;
+        }
+        for &(i, attack, _) in hits {
+            if !matches!(attack, Attack::Roll | Attack::RollTackle) {
+                continue;
+            }
+            let Some(t) = targets.get(i) else { continue };
+            let Some(handle) = t.handle.filter(|_| !t.friendly()) else { continue };
+            if !self.landed_now(t.key, attack, tick) || crate::swing::is_down(&handle) || crate::carry::is_carried(&handle) || hands_off(&handle) {
+                continue;
+            }
+            if crate::juggle::pull_size(&handle, t.radius * crate::scale(), t.height * crate::scale()) == crate::juggle::PullSize::Big {
+                continue;
+            }
+            let feet = t.feet();
+            let dir = (feet - me).with_y(0.0);
+            let Some(drop) = crate::roll::edge_behind(feet, dir, &ray) else { continue };
+            let (pct, kill) = crate::roll::ring_out_pct(drop);
+            if crate::bat::ring_out(&handle, dir, crate::roll::RING_OUT_SPEED, crate::roll::RING_OUT_UP, pct, kill) {
+                log(format!("roll: {attack:?} rings c{} out over a drop of {} ({pct:.0}%, kill {kill})", t.key, drop.map_or("no floor".to_string(), |d| format!("{d:.1} m"))));
+                crate::style::callout("RING OUT!", Some(feet + glam::Vec3::Y * 1.8), [1.0, 0.6, 0.3], true, 4.0);
+                crate::lakitu::shake(0.3);
+            }
         }
     }
 
@@ -4059,7 +4136,7 @@ mod tests {
         assert_eq!(boss_tier(10_000_000, 12000.0), 0.7);
     }
 
-    use super::{bounces_small, Attack, CODES};
+    use super::{bounces_small, Attack, CODES, LATE_CODE, LATE_CODES};
 
     /// The user (2026-11-21, back to Reforged 2.3.9.1): balanced as in vanilla, where it was tuned,
     /// Reforged's enemies holding out a little longer; bosses by the same rule as the rest.
@@ -4238,10 +4315,12 @@ mod tests {
 
     #[test]
     fn attack_codes_round_trip() {
-        for a in CODES.iter().copied().chain((0..=5).map(Attack::Fire)) {
+        for a in CODES.iter().copied().chain((0..=5).map(Attack::Fire)).chain(LATE_CODES.iter().copied()) {
             assert_eq!(Attack::from_code(a.code()), Some(a), "{a:?}");
         }
         assert_eq!(Attack::from_code(u8::MAX), None);
         assert_eq!(Attack::from_code(CODES.len() as u8), None);
+        assert_eq!(Attack::Roll.code(), 206);
+        assert_eq!(Attack::from_code(LATE_CODE + LATE_CODES.len() as u8), None);
     }
 }

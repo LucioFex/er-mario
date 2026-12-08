@@ -267,6 +267,7 @@ extern SM64_LIB_FN void sm64_er_ride_throw(void);
 extern SM64_LIB_FN void sm64_er_zip(int32_t marioId, float x, float y, float z, int kind, int start);
 extern SM64_LIB_FN void sm64_er_mikiri(int32_t marioId, float x, float y, float z, int start);
 extern SM64_LIB_FN void sm64_er_rock(int32_t marioId, int on);
+extern SM64_LIB_FN void sm64_er_set_strike(int active, float x, float y, float z);
 extern SM64_LIB_FN void sm64_er_star_music(int on);
 extern SM64_LIB_FN void sm64_er_set_chomp_longer(float k);
 extern SM64_LIB_FN void sm64_er_set_glide(float vy, float fwd, float turn, int done);

@@ -114,6 +114,10 @@ fn feel(attack: Attack) -> Option<(u32, f32, bool)> {
         Attack::Boing => Some((0, 0.7, false)),
         Attack::Rock => Some((1, 1.1, false)),
         Attack::RockSlam => Some((4, 1.5, true)),
+        // L2's roll: a bump, the tackle's kick, the wall strike's heavy landing
+        Attack::Roll => Some((1, 0.9, false)),
+        Attack::RollTackle => Some((2, 1.1, false)),
+        Attack::WallKick => Some((4, 1.3, true)),
         Attack::HomeRun => Some((6, 1.5, true)),
         Attack::Bowled => Some((0, 0.9, false)),
         Attack::RideBlow => Some((2, 1.2, false)),
@@ -944,21 +948,6 @@ pub fn max_cyclone(feet: Vec3) {
 pub fn max_glow(hand: Vec3) {
     burst(hand, 1, Bit::Star);
     spark(hand, 0.5, GOLD);
-}
-
-/// The stopwatch: a cold ring and flash where it stops (or lets go of) an enemy (`big`), a small
-/// ring on each blow it soaks up.
-pub fn stopwatch(at: Vec3, big: bool) {
-    let ice = [0.6, 0.8, 1.0, 1.0];
-    if big {
-        flash([0.5, 0.7, 1.0], 0.2, 0.3);
-        ring(at, 1.8, 0.35, ice);
-        ring(at - Vec3::Y * 1.0, 2.4, 0.4, WHITE);
-        burst(at, 3, Bit::Star);
-    } else {
-        ring(at, 0.9, 0.2, ice);
-        spark(at, 0.8, ice);
-    }
 }
 
 /// The tether's crash: two enemies into each other, a ring, stars, the camera shaken.
