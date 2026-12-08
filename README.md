@@ -360,11 +360,6 @@ Timing, gadgets, hook tricks, finishers and power-ups (spec: `docs/superpowers/s
 | forward + Y | **Leap** at the enemy into the weapon's dive | Fists: meteor; hammer: plunge; Chomp: crash; boomerang: fan |
 | B toward another enemy mid-string | **Freeflow** (Arkham) | A leap to it (3-12 m), the string goes on |
 | 12 blows without being hurt | **MAX finisher** | The weapon twinkles, MAX shows (12 s to use it, blinking the last 3; lost if you're hurt); its next finisher: fists phantom flurry + launch, hammer cross-shaped quake, Chomp ring of fire flinging the small ones, boomerang three big ones |
-| LT crouched or sliding + X | **Banana** | Regular enemies slip and fall (the game's own knockdown), big ones stagger, bosses walk over it. 2 at most, 10 s each |
-| LT crouched + Y (hold: red) | **Green / red Koopa shell** | Kicked along the floor, off walls; off an enemy it ricochets to the next one within 9 m (never through a wall), going round all of them in turn (three: A, B, C, A, B; two: back and forth), 5 hits (knockdown); the red one homes in from the start. CAROM! at three enemies, PINBALL! at five hits. 8 s |
-| LT crouched + B | **Bob-omb** | Lobbed, bounces, goes off after 2 s or on the first enemy: a 3.5 m blast that throws the regular ones up. 12 s |
-| LT crouched + RB | **Spring** | A wide trampoline: enemies stepping on it fly up; Mario jumping onto it goes higher than any jump. 15 s |
-| LT crouched + LB | **Stopwatch** | The enemy in front stops in time (3 s, bosses 1.2 s); blows on it build up momentum and it flies off when time runs again (bosses stagger). 25 s |
 | D-pad left | **Rock Mushroom** | 12 s as a boulder: down slopes faster, off walls, a slam after a drop; bowls regular enemies over (3 at once: STRIKE!), bounces off bosses; A hops, X rams; hits cost half. 75 s |
 | R3 as a projectile comes | **Parry** (Sekiro / Hollow Knight) | A palm thrust opens a 0.45 s window: an enemy's arrow or spell that reaches Mario (3.8 m) is turned back as a blue-white fireball with a level-3 charge's strength (about 20% on a regular enemy), homing on whoever fired it; a volley is stopped (up to 3 per press) but only one shot goes back. Only shots coming at him, from enemies (not neutral NPCs or the co-op partner); not while swimming, hanging, on a pole or a ladder, or as the Rock. A press that deflects nothing waits 1.6 s, a deflect 1 s. PARRY! (3 style points) |
 | LT held + R3 (on his feet) | **Grab** | The nearest enemy in front within arm's reach (the next one if that can't be taken): a small one is carried like a Bob-omb, B throws it far (it flies like the home run, bowls over whoever it meets and lands alive, hardly hurt: the fun is the throw, not the damage); this is the only way to grab: no blow or dive picks one up; a medium or big one stunned, its stance broken (by the game's poise, a Mikiri, a wall slam: a soft chime tells), by the tail, never ridden then: spin the stick, B lets go and it flies (3-8% when it lands) |
@@ -377,8 +372,8 @@ Timing, gadgets, hook tricks, finishers and power-ups (spec: `docs/superpowers/s
 Creative kills get a **skillshot** (style points and a callout): AIR RAID, STOMPED, ROCK BOTTOM,
 FRIENDLY FIRE, OUT OF THE PARK, KABOOM, BANANA SPLIT, SHELL SHOCK, PARRY THIS, MAXED OUT, and
 DOUBLE / TRIPLE / MULTI KILL; the gadgets have their own (SLIP!, CAROM!, STRIKE!, HOME RUN!,
-TETHER!, BOING!, STOP!). Finishers punch the camera in a little. Every gadget and power-up
-refuses with a buzz when it can't work. The trap kit's things, the shells and the boulder are real
+TETHER!, BOING!, RING OUT!, WALL KICK!). Finishers punch the camera in a little. Every gadget and power-up
+refuses with a buzz when it can't work. The kart's items (banana, shells, Bob-omb) and the boulder are real
 3D models (built from the ROM-free palette into the gauntlets' piece).
 
 **The sun.** Held on for 20 s (and not hit once: any blow on Mario, even a push that costs no
@@ -711,7 +706,7 @@ close and risky hits.
 | Bullet Bill punch | — | **9%** (a kick's weight: it sends them back a little), on bosses ×1.3 |
 | Fists' new moves | — | Hundred-hand flurry **1%** a jab ×10 + **6%** uppercut; bullet straight (X held) **11%** / full **15%** (it sends a regular enemy flying, it lands alive); heavy hook **12.5%**; meteor punch **7%**; dropkick **8%** (flies off too); WALL! **+30%** of the blow |
 | Hammer, Chomp, boomerang new moves | — | Hammer charge **7%** + slam **16%**; hammer leap (X held) **21%** / full **30%** in its quake; a volley hammer **5%** (three); comet **10%** + ring **5.5%**; Chomp rush **5.5%**, ram (X held) **5.5%** on each in the line, full + **8%** for its last bite; frenzy **1.7%** a bite ×5 + **4.5%**; skim **2.3%** a pass |
-| Trap kit | — | Banana **6%** + knockdown, shell **7.5%** a hit + knockdown (up to 5 hits, bouncing from enemy to enemy), Bob-omb **21%** in its blast, spring **2%** |
+| L2 roll | — | Rolling into one **3.8%** (small ones bowled up, medium ones knocked down), tackle **6.8%** (launches), wall kick strike **9%**; ring-out landing **8-40%** by the drop, a 16 m drop or an abyss finishes a regular enemy |
 | Rock Mushroom | — | **7%** a roll-over (once a second per enemy) + knockdown, slam **12%** |
 | Hook moves | — | Home run **10.5%** (+6% landing, never a kill), bowled **6%**, tether **9%** each, swing kick **13.5%** |
 | Star Power | — | Blows **×1.2** (bosses ×1.1), stance **×1.5** (bosses ×1.25); STAR BLAST **9-21.5%** on everyone within 7 m by the time left (bosses about 1-2.4%) |
@@ -745,6 +740,30 @@ The ground pound is slow and leaves Mario open, so it's worth the risk.
 - **Camera.** Speed widens the view a little (long jumps, the dash, flights, long falls); standing
   still in the open with nobody about, Lakitu drifts back and up to show the landscape; along a
   dungeon's corridor he swings behind Mario twice as eagerly (indoors elsewhere he stays calm).
+
+### L2 parkour: the roll
+
+L2 on the ground is no longer SM64's crouch or the crouched trap kit (spec:
+`docs/superpowers/specs/2026-12-08-l2-parkour-design.md`): it is **the roll** (Super Mario
+Odyssey's), made to be used on the move, with the scenery (`src/roll.rs`, libsm64's
+`ACT_ER_ROLL` / `ACT_ER_WALL_STRIKE`):
+
+| Input | Move |
+|---|---|
+| LT on the ground | **Roll**: a short tuck (R3 or RT in it still make the grab or the hook's pull), then Mario curls into a ball and shoots off where the stick points (where he faces without it), faster than he runs; the stick steers; down slopes it speeds up, up them it slows. About 0.8 s |
+| LT again while rolling | **Boost**: faster, and the roll lasts again (3 a roll) |
+| A while rolling | **Long jump** with the roll's speed (longer the faster) |
+| X while rolling | **Tackle**: a slide kick out of the ball; small and medium enemies are launched for the air string, one with a wall behind is slammed into it (WALL!) |
+| B while rolling | The dash (or the weapon's B) |
+| LT and A together, stick still | Backflip, as before |
+| Rolling into enemies | Small ones bowled up into the air, medium ones knocked down, three in one roll a **STRIKE!**; off a big one or a boss Mario flips back |
+| A regular enemy rolled or tackled with a drop right behind it | **RING OUT!**: over the edge; its landing hurts by the drop, a deep one (16 m) or an abyss finishes it. Never bosses or big bodies |
+| Rolling into a wall (or SM64's wall kick) with an enemy within 8 m in sight | **WALL KICK!**: Mario kicks off the wall in a flying kick at it (the locked-on one first), pops back up off a hit for the air string; three an airtime, from wall to wall in a corridor |
+| Rolling off a crest at speed | The ball flies on and keeps rolling where it lands; X in the air is the flying kick at an enemy near (or SM64's dive) |
+| Ground pound landing with the stick pushed / A | Rolls straight on out of it / the **pound jump**, straight up a little higher than the triple jump |
+
+The trap kit (banana, shells, Bob-omb, spring, stopwatch) is gone from the feet; its items are
+still the kart's.
 
 ### Big fights and crowds
 
@@ -892,10 +911,10 @@ replaces this fork's DLL with the original one.
 | D-pad | | Left Rock Mushroom, up Wing cap (a tap; held 0.5 s, the [portable cannon](#portable-cannon)), right Mega Mushroom, down takes the cap off (and interact) |
 | R3 | | Parry; with LT held, the grab |
 | RT | Middle mouse button | The hook (see above), with LT held it pulls the enemy to Mario. Then X on a small one: home run; RT on another: tether. On a medium one: tapped the zip-kick, held the vault. On a big one: the [Attack on Titan hook](#attack-on-titan-hook) (stick orbits, B gas, X strikes, right stick changes the bone, A after a hit re-anchors). Held as it catches a spot high up (or one ahead and above): the rope (stick pumps, A held climbs, B held lowers, RT up lets go with the swing's speed) |
-| LT held (crouched or sliding) + X / Y / B / RB / LB | | Trap kit: banana, shell (hold Y: red), Bob-omb, spring, stopwatch. Thrown out of a slide or a run they carry his speed |
+| LT on the ground | K | The [roll](#l2-parkour-the-roll): L2 again boosts it, A long jump, X tackle, B dash. With A and the stick still: backflip |
 | LB | | Next weapon (fists, Star Sword, hammer, Chain Chomp, boomerang); hold to go back to the fists. Mid-string: a swap strike |
 | LB + RB together | | [Star Power](#star-power) (with a Star earned at rank S); on, again: the STAR BLAST |
-| LT | K | Crouch, ground pound in the air (not when the press goes with RT or R3: the pull, the grab). With the Star Sword in the air: the pogo (three a jump) |
+| LT in the air | K | Ground pound (not when the press goes with RT or R3: the pull, the grab); landing with the stick pushed rolls on, A as it lands springs up (the pound jump). With the Star Sword: the pogo (three a jump) |
 | Right stick | Arrow keys | Lakitu's camera: left / right turn it smoothly round Mario (faster the further you push; the way Elden Ring's own camera turns: its System > Camera "reverse X axis" option flips it, on is SM64's old way), down zooms out, up zooms in (and into the first-person view). In a fight the camera backs off to keep Mario and the enemy in view, more the farther you've zoomed out |
 | D-pad down | E | Interact: talk, pick up, graces, doors (on the pad it also ends the cap, the Rock or the Mega Mushroom). It presses the game's own interact button, Y; if you moved it in the game's controls, set `pad_interact = A` (B, Y, LB, RB, BACK, START) in `er_mario.ini` |
 | L3 (left stick click) | R | A tap (on release): the [Mario Kart kart](#mario-kart-kart), in and out. Held 1.5 s (a green ring fills over Mario): the whistle for Yoshi. Co-op: held 0.6 s, warp to your partner. With `kart_test = on` or on Yoshi, the whistle as it's pressed |
