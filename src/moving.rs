@@ -58,9 +58,15 @@ impl Moving {
         }
     }
 
-    /// The world origin shifted (every body jumped): take a fresh snapshot instead of seeing motion.
-    pub fn rewatch(&mut self, h: &HavokCollision) {
+    /// The world origin shifted by `d` (every body jumped): take a fresh snapshot instead of seeing
+    /// motion, and the bodies already riding as surface objects keep riding (their last pose in the
+    /// new terms: the jump read as a snap sent a lift back to static and built it again, twice a
+    /// ride down a long shaft).
+    pub fn rewatch(&mut self, h: &HavokCollision, d: Vec3) {
         self.watch_query(h);
+        for t in self.tracked.values_mut() {
+            t.last.0 += d;
+        }
     }
 
     /// Every tick. Returns true when the static collision must be rebuilt (a body became dynamic or

@@ -110,6 +110,9 @@ static void set_mario_pos(f32 x, f32 y, f32 z) {
  * Apply one frame of platform rotation to Mario or an object using the given
  * platform. If isMario is false, use gCurrentObject.
  */
+/* er-mario: the most a platform carries Mario in one tick (units: 2 m; a lift moves a few tenths) */
+#define ER_PLATFORM_SNAP 200.0f
+
 void apply_platform_displacement(u32 isMario, struct SM64SurfaceObjectTransform *platform) {
     f32 x;
     f32 y;
@@ -139,6 +142,14 @@ void apply_platform_displacement(u32 isMario, struct SM64SurfaceObjectTransform 
 //      z = gCurrentObject->aPosZ;
 //  }
 
+    /* er-mario: a platform that jumps more than ER_PLATFORM_SNAP units in one tick was put there,
+     * it didn't move (the world re-based under a lift, a body snapped to a new pose): Mario isn't
+     * carried along (riding one such jump dragged him 32 m down a lift shaft, then the fall from
+     * where he had stood killed him) */
+    if (platform->aVelX * platform->aVelX + platform->aVelY * platform->aVelY
+        + platform->aVelZ * platform->aVelZ > ER_PLATFORM_SNAP * ER_PLATFORM_SNAP) {
+        return;
+    }
     x += platform->aVelX;
     y += platform->aVelY;
     z += platform->aVelZ;

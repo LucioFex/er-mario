@@ -260,6 +260,18 @@ s32 act_start_sleeping(struct MarioState *m) {
     return FALSE;
 }
 
+/* er-mario: the snoring at a quarter of its volume (75% down): played from a spot of its own far
+ * enough in front of the camera that SM64's distance fall-off brings it down that much (bank 2's
+ * reach, 10000: libsm64.c er_play_sound_volume's way), and stopped from that same spot */
+#define ER_SNORE_VOLUME 0.25f
+static float *er_snore_spot(void) {
+    static float spot[3];
+    spot[0] = 0.0f;
+    spot[1] = 0.0f;
+    spot[2] = -(1.0f - ER_SNORE_VOLUME) / 0.9f * 10000.0f;
+    return spot;
+}
+
 s32 act_sleeping(struct MarioState *m) {
     s32 animFrame;
     if (m->input
@@ -287,11 +299,11 @@ s32 act_sleeping(struct MarioState *m) {
             }
 
             if (animFrame == 2) {
-                play_sound(SOUND_MARIO_SNORING1, m->marioObj->header.gfx.cameraToObject);
+                play_sound(SOUND_MARIO_SNORING1, er_snore_spot());
             }
 
             if (animFrame == 20) {
-                play_sound(SOUND_MARIO_SNORING2, m->marioObj->header.gfx.cameraToObject);
+                play_sound(SOUND_MARIO_SNORING2, er_snore_spot());
             }
 
             if (is_anim_at_end(m)) {
@@ -315,14 +327,17 @@ s32 act_sleeping(struct MarioState *m) {
         case 2:
             animFrame = set_mario_animation(m, MARIO_ANIM_SLEEP_LYING);
 #ifndef VERSION_JP
-            play_sound_if_no_flag(m, SOUND_MARIO_SNORING3, MARIO_ACTION_SOUND_PLAYED);
+            if (!(m->flags & MARIO_ACTION_SOUND_PLAYED)) {
+                play_sound(SOUND_MARIO_SNORING3, er_snore_spot());
+                m->flags |= MARIO_ACTION_SOUND_PLAYED;
+            }
 #else
             if (animFrame == 2) {
-                play_sound(SOUND_MARIO_SNORING2, m->marioObj->header.gfx.cameraToObject);
+                play_sound(SOUND_MARIO_SNORING2, er_snore_spot());
             }
 
             if (animFrame == 25) {
-                play_sound(SOUND_MARIO_SNORING1, m->marioObj->header.gfx.cameraToObject);
+                play_sound(SOUND_MARIO_SNORING1, er_snore_spot());
             }
 #endif
             break;
@@ -332,10 +347,10 @@ s32 act_sleeping(struct MarioState *m) {
 
 s32 act_waking_up(struct MarioState *m) {
     if (!m->actionTimer) {
-        stop_sound(SOUND_MARIO_SNORING1, m->marioObj->header.gfx.cameraToObject);
-        stop_sound(SOUND_MARIO_SNORING2, m->marioObj->header.gfx.cameraToObject);
+        stop_sound(SOUND_MARIO_SNORING1, er_snore_spot());
+        stop_sound(SOUND_MARIO_SNORING2, er_snore_spot());
 #ifndef VERSION_JP
-        stop_sound(SOUND_MARIO_SNORING3, m->marioObj->header.gfx.cameraToObject);
+        stop_sound(SOUND_MARIO_SNORING3, er_snore_spot());
 #endif
         raise_background_noise(2);
     }

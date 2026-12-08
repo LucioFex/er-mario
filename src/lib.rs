@@ -3384,7 +3384,7 @@ fn frame(data: &FD4TaskData) {
             m.traps.shift(glam::Vec3::from(d));
             bat::shift(glam::Vec3::from(d));
             m.havok.refresh_bodies();
-            m.moving.rewatch(&m.havok);
+            m.moving.rewatch(&m.havok, glam::Vec3::from(d));
             for i in 0..3 {
                 m.origin[i] += d[i];
             }
