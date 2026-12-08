@@ -54,6 +54,11 @@ const LIFE: u32 = 90;
 const BODY: f32 = 0.45;
 const CHEST: f32 = 0.8;
 
+/// the web swing's sky anchor (Part 16): this open at least (lakitu.rs's 0-1), this far up and
+/// ahead (m)
+const SKY_OPEN: f32 = 0.55;
+const SKY_UP: f32 = 14.0;
+const SKY_AHEAD: f32 = 8.0;
 const SOUND_CLINK: i32 = 0x0444_A081;
 const SOUND_LATCH: i32 = 0x0436_8081;
 const SOUND_BUZZ: i32 = 0x700E_0081;
@@ -106,6 +111,23 @@ pub struct Hook {
     kicked: bool,
     /// a throw asked for without R2 (the AoT hook's rebound A, odm.rs)
     force: bool,
+}
+
+/// The web swing's sky anchor (Part 16): out in the open, nothing in the rope's cone to hang from,
+/// a spot SKY_UP m up and SKY_AHEAD m ahead of his chest (`from`, `flat` ahead), pulled in to the
+/// rope's longest; None shut in, or a ceiling between.
+fn sky_anchor(from: Vec3, flat: Vec3, longest: f32, open: f32, ray: &impl Fn(Vec3, Vec3) -> Option<Vec3>) -> Option<Vec3> {
+    if open < SKY_OPEN {
+        return None;
+    }
+    let off = flat.with_y(0.0).normalize_or(Vec3::Z) * SKY_AHEAD + Vec3::Y * SKY_UP;
+    let at = from + off.clamp_length_max(longest * 0.95);
+    if ray(from, at).is_some() {
+        return None;
+    }
+    crate::impact::glint(at, [1.0, 1.0, 1.0, 0.85], 1.6);
+    log(format!("hook: a sky anchor {:.1} m off (open {open:.2})", (at - from).length()));
+    Some(at)
 }
 
 /// What hud.rs draws: his hand, the cap's spot, its spin (radians).
@@ -491,7 +513,7 @@ impl Hook {
                     // (a floor if there's ground right under a spot just short of it)
                     Some(p) => (Aim::Map { at: p, floor: floor_at(p), cone: false }, p),
                     None if self.pull || self.map_used => (Aim::Miss { at: from + dir * reach, clink: false }, from + dir * reach),
-                    None => match cone() {
+                    None => match cone().or_else(|| sky_anchor(from, flat, crate::colossus::rope_reach(feet, origin), crate::lakitu::openness(), &ray)) {
                         Some(c) => (Aim::Map { at: c, floor: false, cone: true }, c),
                         None => (Aim::Miss { at: from + dir * reach, clink: false }, from + dir * reach),
                     },
@@ -586,8 +608,10 @@ impl Hook {
                 Some(Phase::Zipping(tick))
             }
             Aim::Map { at, floor, cone } => {
-                // (the cone's spot is only the rope's: R2 let go, the cap comes back)
-                if cone && !button {
+                // (the cone's spot is only the rope's: R2 let go, the cap comes back; in the air a
+                // tap of R2 is enough, Part 16: the rope holds on until a fresh R2 or X)
+                let tapped = cone && !button && air;
+                if cone && !button && !air {
                     log("hook: the rope's spot, R2 let go");
                     return Some(Phase::Back);
                 }
@@ -597,7 +621,7 @@ impl Hook {
                 // R2 held on a spot high above him, aimed up at it (a branch, a ledge, a ceiling;
                 // a wall ahead is the zip and the cling, as ever): the rope there
                 let up = cone || (at - feet).normalize_or_zero().y > 0.45;
-                if button && up && at.y > feet.y + crate::colossus::ROPE_ABOVE && crate::colossus::start_rope(Some(at), None, feet, vel, air, origin) {
+                if (button || tapped) && up && at.y > feet.y + crate::colossus::ROPE_ABOVE && crate::colossus::start_rope_as(Some(at), None, feet, vel, air, origin, tapped) {
                     log("hook: the rope, on the map");
                     return Some(Phase::Roping);
                 }

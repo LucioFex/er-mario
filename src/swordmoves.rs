@@ -132,7 +132,7 @@ pub const S3: Move = Move {
     blade_roll: &[k(0, 24.0, Linear), k(3, 40.0, InOut), k(13, 0.0, InOut)],
     blade_held: (0, 14),
     windows: &[w(3, 5, Shape::Weapon, Attack::SwordSlash(2), 0)],
-    cancels: &[c(NEXT, 6, 3), c(DJS, 6, 3)],
+    cancels: &[c(NEXT, 6, 4), c(DJS, 6, 4)],
     sounds: &[(1, SWING, 0.45), (4, HOO, 0.0)],
     follow: (7, 12),
     locked: (0, 3),
@@ -1125,7 +1125,7 @@ mod tests {
     /// and the dodge open soon (a landed blow sooner); the chop's frozen lunge lasts.
     #[test]
     fn the_cuts_land_fast_and_chain_soon() {
-        let want = [(SW_S1, 2, 6, 4), (SW_S2, 2, 5, 4), (SW_S3, 3, 6, 4), (SW_S4, 4, 16, 12)];
+        let want = [(SW_S1, 2, 6, 3), (SW_S2, 2, 5, 3), (SW_S3, 3, 6, 4), (SW_S4, 4, 16, 12)];
         for (id, hit, next, next_landed) in want {
             let m = sword(id);
             let w = m.windows[0];
@@ -1141,10 +1141,11 @@ mod tests {
             assert_eq!((nexts.from, nexts.on_hit), (next, next_landed), "{}: NEXT", m.name);
             assert!(nexts.on_hit > w.from, "{}: not before the cut starts", m.name);
         }
-        // (the dash, jump and swap: from 6, 4 landed after the string's three; the chop 12, 9)
-        for id in [SW_S1, SW_S2, SW_S3] {
+        // (the dash, jump and swap: from 6, 3 landed after the first two cuts, 4 after the third;
+        // the chop 12, 9)
+        for (id, landed) in [(SW_S1, 3), (SW_S2, 3), (SW_S3, 4)] {
             let djs = sword(id).cancels.iter().find(|c| c.into & DASH != 0).unwrap();
-            assert_eq!((djs.from, djs.on_hit), (6, 4), "{}", sword(id).name);
+            assert_eq!((djs.from, djs.on_hit), (6, landed), "{}", sword(id).name);
         }
         let djs = sword(SW_S4).cancels.iter().find(|c| c.into & DASH != 0).unwrap();
         assert_eq!((djs.from, djs.on_hit), (12, 9));

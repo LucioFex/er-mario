@@ -738,7 +738,7 @@ mod tests {
         let e = [(1, at(0.0, 0.0)), (2, at(2.0, 0.0)), (3, at(5.0, 0.0))];
         let seen = |_: Vec3, to: Vec3| to.x != 2.0;
         let order = jumps(1, &e, seen);
-        assert_eq!(order, vec![3, 1, 3, 1, 3]);
+        assert_eq!(order, vec![3, 1, 3, 1, 3, 1]);
     }
 
     /// Each hit is 0.85 of the one before.

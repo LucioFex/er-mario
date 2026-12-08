@@ -112,6 +112,9 @@ const LET_GO_MAX: f32 = 42.0;
 /// a jump off a slide (m/s)
 const JUMP_OFF: f32 = 7.0;
 const LET_GO_BOOST: f32 = 1.1;
+/// the PERFECT! release (Part 16): within this of the low point (degrees), past it, x this more
+const PERFECT_ARC: f32 = 30.0;
+const PERFECT_BOOST: f32 = 1.25;
 const LET_GO_UP: f32 = 1.5;
 const LET_GO_UP_SHARE: f32 = 0.08;
 const BODY_GAP: f32 = 0.7;
@@ -231,6 +234,9 @@ struct State {
     last_spots: (u64, Option<Instant>, Vec<(u32, Vec3)>),
     /// Mario's libsm64 id (to let go of him from outside the tick)
     id: i32,
+    /// the rope started off a tap of R2 in the air (Part 16): it holds on with R2 let go, a fresh R2
+    /// (or X) lets go
+    sticky: bool,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -242,6 +248,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     prev: [false; 4],
     last_spots: (0, None, Vec::new()),
     id: -1,
+    sticky: false,
 });
 /// what hud.rs draws, in a lock of its own: the overlay (render thread) reads it every frame, and the
 /// state's lock is held through the tick's rays and walks
@@ -585,6 +592,13 @@ pub(crate) fn place(id: i32, origin: [f32; 3], feet: Vec3, dir: Vec3, mode: i32,
     });
 }
 
+/// The PERFECT! release (Part 16): let go within PERFECT_ARC of the low point, past it (rising:
+/// `rope` from the pivot to his hand, `vel` his speed).
+fn perfect_release(rope: Vec3, vel: Vec3) -> bool {
+    let down = rope.normalize_or(Vec3::NEG_Y).dot(Vec3::NEG_Y).clamp(-1.0, 1.0).acos().to_degrees();
+    down <= PERFECT_ARC && vel.y > 0.5 && vel.with_y(0.0).length() > 6.0
+}
+
 /// Off it with `vel` (Elden Ring, m/s): a flying kick along it, or a fall (`kick` false).
 pub(crate) fn let_go(id: i32, vel: Vec3, kick: bool) {
     let vel = vel.clamp_length_max(LET_GO_MAX);
@@ -611,6 +625,11 @@ fn sound(id: i32, volume: f32) {
 /// `vel`: Mario's (Elden Ring). False: no rope (nothing high enough, too far): the hook does what it
 /// does.
 pub fn start_rope(at: Option<Vec3>, mob: Option<&FieldInsHandle>, feet: Vec3, vel: Vec3, air: bool, origin: [f32; 3]) -> bool {
+    start_rope_as(at, mob, feet, vel, air, origin, false)
+}
+
+/// start_rope, `sticky`: off a tap of R2 (it holds on with R2 let go; a fresh R2 or X lets go).
+pub fn start_rope_as(at: Option<Vec3>, mob: Option<&FieldInsHandle>, feet: Vec3, vel: Vec3, air: bool, origin: [f32; 3], sticky: bool) -> bool {
     let hand = feet + Vec3::Y * HANG_DROP;
     let longest = rope_max(hook_reach(feet, origin));
     let pivot = match (at, mob) {
@@ -642,7 +661,8 @@ pub fn start_rope(at: Option<Vec3>, mob: Option<&FieldInsHandle>, feet: Vec3, ve
         return false;
     }
     s.phase = Phase::Rope { pivot, len, hand, vel, since: Instant::now(), at: q, most: longest, climb: false };
-    log(format!("colossus: on the rope ({}, {on}{len:.1} m)", if mob.is_some() { "a colossus" } else { "the map" }));
+    s.sticky = sticky;
+    log(format!("colossus: on the rope ({}, {on}{len:.1} m{})", if mob.is_some() { "a colossus" } else { "the map" }, if sticky { ", R2 tapped" } else { "" }));
     true
 }
 
@@ -1114,13 +1134,25 @@ pub fn update(inp: &Input, m: &Mario, allowed: bool, id: i32, origin: [f32; 3], 
                 }
             }
             // R2 let go: off along the swing, its speed kept and a little more, up: the catapult
-            let off = !inp.rt || since.elapsed().as_secs_f32() > ROPE_TIME;
+            // (off a tap of R2: a fresh R2 lets go; X lets go either way, the swing kick)
+            let held = if s.sticky { !pressed[3] } else { inp.rt };
+            let off = !held || pressed[2] || since.elapsed().as_secs_f32() > ROPE_TIME;
             if off {
                 s.phase = Phase::Idle;
                 s.fall_wait = None;
+                s.sticky = false;
                 drop(s);
                 let speed = vel.length();
-                let v = vel * LET_GO_BOOST + Vec3::Y * (LET_GO_UP + speed * LET_GO_UP_SHARE);
+                // the PERFECT! release: just past the swing's lowest point, on the way up
+                let perfect = perfect_release(next - q, vel) && ground.is_none();
+                let boost = if perfect { LET_GO_BOOST * PERFECT_BOOST } else { LET_GO_BOOST };
+                if perfect {
+                    crate::style::callout("PERFECT!", Some(next + Vec3::Y * 0.6), [0.55, 0.9, 1.0], false, 0.0);
+                    crate::style::flow();
+                    crate::impact::glint(next, [0.7, 0.95, 1.0, 0.95], 1.2);
+                    log("colossus: a PERFECT! release");
+                }
+                let v = vel * boost + Vec3::Y * (LET_GO_UP + speed * LET_GO_UP_SHARE);
                 log(format!("colossus: off the rope at {:.1} m/s ({len:.1} m of rope{})", v.length(), if ground.is_some() { ", from the ground" } else { "" }));
                 if v.length() > 12.0 {
                     crate::impact::dash_point(next - Vec3::Y * HANG_DROP, true);
@@ -1295,6 +1327,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_perfect_release_is_just_past_the_low_point() {
+        // (hanging straight down, swinging up and along: yes; at 45 degrees: no)
+        assert!(perfect_release(Vec3::new(0.5, -10.0, 0.0), Vec3::new(12.0, 3.0, 0.0)));
+        assert!(!perfect_release(Vec3::new(7.0, -7.0, 0.0), Vec3::new(12.0, 3.0, 0.0)));
+        // (still falling into it, or barely moving: no)
+        assert!(!perfect_release(Vec3::new(-0.5, -10.0, 0.0), Vec3::new(12.0, -3.0, 0.0)));
+        assert!(!perfect_release(Vec3::new(0.0, -10.0, 0.0), Vec3::new(2.0, 1.0, 0.0)));
+    }
+
+    #[test]
     fn bones_by_their_names() {
         assert_eq!(part_of("Head"), Some(Part::Head));
         assert_eq!(part_of("L_Hand"), Some(Part::Hand));
@@ -1323,7 +1365,7 @@ mod tests {
     #[test]
     fn a_leap_goes_up_unless_the_stick_says_otherwise() {
         let t = giant();
-        let s = State { phase: Phase::Idle, grip: 1.0, fall_wait: None, chain: 0, sigils: Vec::new(), prev: [false; 4], last_spots: (0, None, Vec::new()), id: -1 };
+        let s = State { phase: Phase::Idle, grip: 1.0, fall_wait: None, chain: 0, sigils: Vec::new(), prev: [false; 4], last_spots: (0, None, Vec::new()), id: -1, sticky: false };
         let knee = t.spot(2).unwrap();
         let up = pick_leap(&t, &knee, Vec3::ZERO, &s).unwrap();
         assert!(up.at.y > knee.at.y);
