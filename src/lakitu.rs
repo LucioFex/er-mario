@@ -23,6 +23,9 @@ const FOCUS_HEIGHT: f32 = 1.0;
 /// distance (m) and height above the focus for the zoom steps (C-down steps out, C-up in)
 const ZOOM: [(f32, f32); 3] = [(5.0, 1.6), (7.0, 2.2), (9.5, 3.0)];
 const NEAR: (f32, f32) = ZOOM[0];
+/// In the kart, C-down goes two steps farther still (m back, m up): to see the road and the land
+/// round it (Part 14); out of it the zoom comes back to Lakitu's own farthest.
+const KART_ZOOM: [(f32, f32); 5] = [ZOOM[0], ZOOM[1], ZOOM[2], (13.0, 4.2), (17.0, 5.5)];
 
 /// On by default; `camera = elden` in er_mario.ini starts with Elden Ring's camera (F9 switches).
 pub static ON: AtomicBool = AtomicBool::new(true);
@@ -572,7 +575,8 @@ pub fn update(
             sound(SOUND_BUZZ);
         }
     } else if pressed[3] {
-        if cam.zoom + 1 < ZOOM.len() {
+        let steps = if KART.lock().unwrap_or_else(|e| e.into_inner()).is_some() { KART_ZOOM.len() } else { ZOOM.len() };
+        if cam.zoom + 1 < steps {
             cam.zoom += 1;
             sound(SOUND_ZOOM_OUT);
         } else {
@@ -647,7 +651,7 @@ pub fn update(
         }
         let kpos = mario + k.off;
         let chase = cam.kart_cam.get_or_insert_with(crate::kartplay::ChaseCam::default);
-        let (eye, look) = chase.step(kpos, k.fwd, k.vel, ZOOM[cam.zoom], cam.kart_look, k.boost, dt);
+        let (eye, look) = chase.step(kpos, k.fwd, k.vel, KART_ZOOM[cam.zoom.min(KART_ZOOM.len() - 1)], cam.kart_look, k.boost, dt);
         // (walls pull it in; never under the ground)
         let eye = eye.with_y(eye.y.max(kpos.y + 0.6));
         let from = kpos + Vec3::Y * 1.0;
@@ -667,6 +671,8 @@ pub fn update(
         return;
     }
     cam.kart_cam = None;
+    // (out of the kart: back to Lakitu's own farthest at most)
+    cam.zoom = cam.zoom.min(ZOOM.len() - 1);
 
     // the focus: Mario's head; in the air the height follows slowly (no bobbing on jumps), unless
     // he falls below it
@@ -1571,6 +1577,12 @@ fn write(render: &mut eldenring::cs::CSPersCam, fwd: Vec3, pos: Vec3) {
 #[cfg(test)]
 mod frame_tests {
     use super::*;
+
+    #[test]
+    fn the_kart_zooms_farther_than_lakitu() {
+        assert_eq!(KART_ZOOM[..3], ZOOM);
+        assert!(KART_ZOOM.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 > w[0].1));
+    }
 
     #[test]
     fn what_fits_keeps_its_pitch() {
