@@ -35,6 +35,10 @@ struct Live {
     len: u32,
     level: u8,
     last_pulse: u32,
+    /// its move was seen playing (one that never started is no burst, the coin back)
+    seen: bool,
+    /// pulses so far (the loud looks every other one)
+    pulses: u32,
 }
 
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
@@ -62,12 +66,11 @@ pub fn start(weapon: u8, tick: u32) -> Option<u16> {
     if l.is_some() {
         return None;
     }
+    // (no coin: pay's own NEED COINS)
     if !crate::coins::pay(COST, "special") {
-        drop(l);
-        crate::style::callout("NEED COINS", None, [1.0, 0.5, 0.4], false, 0.0);
         return None;
     }
-    *l = Some(Live { weapon, since: tick, len: BASE, level: 0, last_pulse: tick });
+    *l = Some(Live { weapon, since: tick, len: BASE, level: 0, last_pulse: tick, seen: false, pulses: 0 });
     log(format!("special: {} (weapon {weapon})", NAMES[slot(weapon) as usize]));
     crate::style::callout(NAMES[slot(weapon) as usize], None, TINTS[slot(weapon) as usize], true, 0.0);
     Some(crate::script::SPECIAL + slot(weapon))
@@ -92,6 +95,8 @@ enum Step {
     Nothing,
     Pulse(u8),
     End(u8),
+    /// its move never played (the request lost the tick): over, no burst, the coin back
+    Fizzle,
 }
 
 fn step(l: &mut Live, tick: u32) -> Step {
@@ -118,17 +123,38 @@ pub fn tick(b_pressed: bool, feet: Vec3, playing: bool, origin: [f32; 3], tick: 
         crate::impact::element_spark(feet + Vec3::Y * 1.0, TINTS[s], 0.6 + 0.15 * l.level as f32);
         log(format!("special: level {}", l.level));
     }
-    let what = if playing || tick.wrapping_sub(l.since) < 3 { step(l, tick) } else { Step::End(l.level) };
-    if let Step::End(_) = what {
+    l.seen |= playing;
+    let what = if playing || tick.wrapping_sub(l.since) < 3 {
+        step(l, tick)
+    } else if l.seen {
+        Step::End(l.level)
+    } else {
+        Step::Fizzle
+    };
+    if let Step::Pulse(_) = what {
+        l.pulses += 1;
+    }
+    let loud = l.pulses % 2 == 1;
+    if matches!(what, Step::End(_) | Step::Fizzle) {
         *g = None;
     }
     drop(g);
     match what {
         Step::Nothing => false,
+        Step::Fizzle => {
+            crate::coins::refund(COST, "special");
+            log("special: its move never played, no burst");
+            true
+        }
         Step::Pulse(level) => {
             let reach = REACH + REACH_PER_LEVEL * level as f32;
             burst(feet, reach, Attack::Special(level), origin, tick, combat, player);
-            looks(s, feet, reach, false);
+            // (the big looks every other pulse: no flashing strobe through it)
+            if loud {
+                looks(s, feet, reach, false);
+            } else {
+                crate::impact::element_spark(feet + Vec3::Y * 0.9, TINTS[s], 0.8);
+            }
             false
         }
         Step::End(level) => {
@@ -197,7 +223,7 @@ mod tests {
 
     #[test]
     fn mashing_b_grows_it_up_to_the_top() {
-        let mut l = Live { weapon: 0, since: 0, len: BASE, level: 0, last_pulse: 0 };
+        let mut l = Live { weapon: 0, since: 0, len: BASE, level: 0, last_pulse: 0, seen: false, pulses: 0 };
         for n in 1..=LEVELS {
             assert!(mash(&mut l));
             assert_eq!(l.level, n);
@@ -209,7 +235,7 @@ mod tests {
 
     #[test]
     fn it_pulses_then_ends_with_its_level() {
-        let mut l = Live { weapon: 0, since: 0, len: BASE, level: 2, last_pulse: 0 };
+        let mut l = Live { weapon: 0, since: 0, len: BASE, level: 2, last_pulse: 0, seen: false, pulses: 0 };
         let pulses = (1..BASE).filter(|&t| step(&mut l, t) == Step::Pulse(2)).count();
         assert_eq!(pulses as u32, (BASE - 1) / PULSE);
         assert_eq!(step(&mut l, BASE), Step::End(2));

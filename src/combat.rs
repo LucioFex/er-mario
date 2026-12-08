@@ -1091,7 +1091,8 @@ impl Attack {
             Attack::Art(_) => 12,
             Attack::Special(_) => 1,
             Attack::SpecialEnd => 30,
-            Attack::CapHit => 10,
+            // (a spin's repeat hits on one: not a drum roll)
+            Attack::CapHit => 15,
             Attack::FireSweep | Attack::Ember | Attack::Trample | Attack::VenomCloud | Attack::Frostbite | Attack::Hemorrhage | Attack::PoisonTick | Attack::Shock | Attack::ShockArc(_) => 1,
             // (the sword's bolts come on their own pace: bolt.rs)
             Attack::Bolt(_) | Attack::BoltBlast | Attack::Javelin(_) | Attack::Storm | Attack::StormEnd => 1,
@@ -3588,6 +3589,8 @@ impl Combat {
                 ) {
                     // (from afar: an enemy up in the air stays up where it is, Devil May Cry's guns)
                     crate::juggle::shot(handle);
+                } else if flings(attack) && crate::bat::is_flying(handle) {
+                    // (a second hit of a fling on one already flung: its flight goes on undisturbed)
                 } else if flings(attack) && !hands_off(handle) && liftable(handle) && !crate::juggle::is_juggled(handle) {
                     // Part 16, pinball: thrown off along the blow into a flight that bowls over
                     // whoever it meets (bat.rs, no kill); a small one far, a medium one a little

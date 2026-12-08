@@ -663,6 +663,11 @@ impl Moves {
         self.guard.up()
     }
 
+    /// A blow met the guard since it went up (lib.rs: its pose shows at once).
+    pub fn guard_touched(&self) -> bool {
+        self.guard.up() && self.guard.touched()
+    }
+
     /// Ticks the guard has been up.
     pub fn guard_age(&self, tick: u32) -> Option<u32> {
         self.guard.age(tick)
@@ -1064,8 +1069,8 @@ impl Moves {
         if !self.attack_seen.is_some_and(|t| tick.wrapping_sub(t) <= FLOW_AFTER) {
             self.strike_used = false;
         }
-        // L1 + X: the Weapon Art (artmoves.rs ARTS), out of the guard
-        if x_pressed && self.lb_guard && self.lb_down && allowed && !locked && !crate::mega::active() && a & ACT_FLAG_AIR == 0 {
+        // L1 + X (or Y: either attack button): the Weapon Art (artmoves.rs ARTS), out of the guard
+        if (x_pressed || y_pressed) && self.lb_guard && self.lb_down && allowed && !locked && !crate::mega::active() && a & ACT_FLAG_AIR == 0 {
             self.lb_used = true;
             self.lb_guard = false;
             self.guard.release(tick);

@@ -24,6 +24,9 @@ pub const STUN_TICKS: u32 = 30;
 pub const LOCK_TICKS: u32 = 60;
 /// the hammer's head takes this many ticks to come up in front of him
 pub const BLEND: u32 = 3;
+/// an L1 guard this young (ticks) may still be a tap, the weapon switch: no slowed walk, no pose yet
+/// (it blocks all the same)
+pub const TAP_GRACE: u32 = 5;
 /// B this many ticks before a blow (or fewer) is the Just Guard
 pub const JUST_TICKS: u32 = 5;
 /// B let go and pressed again within this many ticks keeps its blocks counted and Just Guard spent

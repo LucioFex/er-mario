@@ -513,7 +513,8 @@ impl Hook {
                     // (a floor if there's ground right under a spot just short of it)
                     Some(p) => (Aim::Map { at: p, floor: floor_at(p), cone: false }, p),
                     None if self.pull || self.map_used => (Aim::Miss { at: from + dir * reach, clink: false }, from + dir * reach),
-                    None => match cone().or_else(|| sky_anchor(from, flat, crate::colossus::rope_reach(feet, origin), crate::lakitu::openness(), &ray)) {
+                    // (the sky anchor only off a jump: on his feet a miss in the open is a miss)
+                    None => match cone().or_else(|| if air { sky_anchor(from, flat, crate::colossus::rope_reach(feet, origin), crate::lakitu::openness(), &ray) } else { None }) {
                         Some(c) => (Aim::Map { at: c, floor: false, cone: true }, c),
                         None => (Aim::Miss { at: from + dir * reach, clink: false }, from + dir * reach),
                     },

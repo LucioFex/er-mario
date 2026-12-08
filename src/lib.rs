@@ -2663,6 +2663,7 @@ fn frame(data: &FD4TaskData) {
             }
             let id = m.id;
             cappy::clear();
+            momentum::lose();
             specials::clear();
             // (nothing of his left behind: flights, a ride, the star music)
             roll::clear();
@@ -3308,6 +3309,7 @@ fn frame(data: &FD4TaskData) {
         timing::clear();
         m.traps.clear();
         cappy::clear();
+        momentum::lose();
         specials::clear();
         bat::clear();
         maxfin::clear();
@@ -3335,6 +3337,7 @@ fn frame(data: &FD4TaskData) {
         m.moving.clear(&mut m.havok);
         let id = m.id;
         cappy::clear();
+        momentum::lose();
         specials::clear();
         roll::clear();
         hitfreeze::clear();
@@ -4136,12 +4139,11 @@ fn frame(data: &FD4TaskData) {
             }
         }
         // the special playing: B is its mash (no dash, no freeflow)
+        // (B's press tracked always: a B held as it starts is no free level)
+        static SPECIAL_B_WAS: AtomicBool = AtomicBool::new(false);
+        let special_b = b_dash && !SPECIAL_B_WAS.swap(b_dash, Ordering::Relaxed);
         if specials::active() {
-            static B_WAS: AtomicBool = AtomicBool::new(false);
-            let fresh = b_dash && !B_WAS.swap(b_dash, Ordering::Relaxed);
-            if !b_dash {
-                B_WAS.store(false, Ordering::Relaxed);
-            }
+            let fresh = special_b;
             let feet = to_er(m.origin, m.state.position);
             let playing = script::is_script(m.state.action);
             if specials::tick(fresh, glam::Vec3::new(feet.0, feet.1, feet.2), playing, m.origin, m.ticks, &mut m.combat, &player_ref.chr_ins) && playing {
@@ -4150,7 +4152,7 @@ fn frame(data: &FD4TaskData) {
             }
             b_dash = false;
         }
-        if let Some(w) = m.moves.switch_weapon(l_hammer, hands_free && !big && !bossride::active() && !colossus::active() && !odm::active() && !cannon::holds() && !m.dead && !m.fire.throwing(m.ticks), m.state.action, m.ticks) {
+        if let Some(w) = m.moves.switch_weapon(l_hammer, hands_free && !big && !specials::active() && !bossride::active() && !colossus::active() && !odm::active() && !cannon::holds() && !m.dead && !m.fire.throwing(m.ticks), m.state.action, m.ticks) {
             hammer::set_out(w == weapons::HAMMER);
             chomp::set_out(w == weapons::CHOMP);
             sword::set_out(w == weapons::SWORD);
@@ -4482,7 +4484,8 @@ fn frame(data: &FD4TaskData) {
         );
         drop(_perf10);
         // the hammer's guard up (guard.rs): his walk slowed
-        if m.moves.guarding() {
+        // (not in its first TAP_GRACE ticks: an L1 tap to switch weapons is no stumble in his run)
+        if m.moves.guarding() && m.moves.guard_age(m.ticks).is_some_and(|a| a >= guard::TAP_GRACE) {
             inputs.stick_x *= guard::WALK;
             inputs.stick_y *= guard::WALK;
         }
@@ -4514,7 +4517,7 @@ fn frame(data: &FD4TaskData) {
         // (the roll's hits: off a big body, the wall strike's pop-up)
         let request = roll::take_request().or(moved);
         // the boulder off something big
-        let request = request.or_else(|| cappy::take_request());
+        let request = request.or_else(|| cappy::take_request(m.ticks));
         // off the spring: up, higher than any jump
         let request = request.or_else(|| {
             let up = m.traps.take_bounce()?;
@@ -4858,6 +4861,7 @@ fn frame(data: &FD4TaskData) {
             })
         };
         let guard_age = m.moves.guard_age(m.ticks);
+        let guard_touched = m.moves.guard_touched();
         let slam_grip = if weapon_on == weapons::CHOMP { chompslam::grip(m.state.position, m.state.face_angle, m.origin, m.ticks) } else { None };
         let (foot_pos, foot_face, foot_k) = (m.state.position, m.state.face_angle, scale());
         let mesh_drawn = EZ_MARIO.load(Ordering::Relaxed) || DEBUG_DRAW.load(Ordering::Relaxed);
@@ -5117,7 +5121,9 @@ fn frame(data: &FD4TaskData) {
             }
             // the other weapons' guard (L1, Part 16): the hand up in front of his face, a boxer's
             // (the sword's blade, the Chomp's chain, the boomerang held across with it)
-            if let Some(age) = guard_age.filter(|_| weapon_on != weapons::HAMMER && script_frame.is_none_or(|f| f.c.end != 0)) {
+            // (an L1 tap, the weapon switch, no flick of the hand: up past TAP_GRACE, or a blow met)
+            if let Some(age) = guard_age.filter(|&a| weapon_on != weapons::HAMMER && script_frame.is_none_or(|f| f.c.end != 0) && (a >= guard::TAP_GRACE || guard_touched)) {
+                let age = if guard_touched { age } else { age - guard::TAP_GRACE };
                 let b = (age as f32 / guard::BLEND as f32).min(1.0);
                 if let Some(p) = parts.as_mut() {
                     reach_ik(p, &state, 0.3 + 0.5 * b, 25.0 + 30.0 * b, None);

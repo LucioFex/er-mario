@@ -64,7 +64,10 @@ struct State {
     jumped: bool,
     /// D-pad left down last tick
     was: bool,
-    pending: Option<Request>,
+    /// A down last tick (the cap jump's A is a press)
+    a_was: bool,
+    /// the cap jump's bounce and its tick (lib.rs takes it the next tick, or it's dropped)
+    pending: Option<(Request, u32)>,
     /// marked big enemies: key, until (s since start)
     marks: Vec<(u64, std::time::Instant)>,
     spin: f32,
@@ -72,7 +75,7 @@ struct State {
     drawn: Option<(Vec3, f32)>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { phase: Phase::Idle, jumped: false, was: false, pending: None, marks: Vec::new(), spin: 0.0, drawn: None });
+static STATE: Mutex<State> = Mutex::new(State { phase: Phase::Idle, jumped: false, was: false, a_was: false, pending: None, marks: Vec::new(), spin: 0.0, drawn: None });
 
 /// Where the cap is at `t` ticks into its flight of `len` (eased out: quick, then settling).
 fn along(from: Vec3, to: Vec3, t: u32, len: u32) -> Vec3 {
@@ -141,6 +144,8 @@ pub fn tick(i: &In, combat: &mut Combat, player: &ChrIns) {
     let head = i.feet + Vec3::Y * HEAD;
     let pressed = i.held && !s.was;
     s.was = i.held;
+    let a_fresh = i.a_pressed && !s.a_was;
+    s.a_was = i.a_pressed;
     if !i.air {
         s.jumped = false;
     }
@@ -154,9 +159,9 @@ pub fn tick(i: &In, combat: &mut Combat, player: &ChrIns) {
     }
     // the cap jump
     let chest = i.feet + Vec3::Y * 0.8;
-    if cap_jump(s.phase, i.air, s.jumped, i.vel[1] < 0.0, i.a_pressed, chest) {
+    if i.allowed && cap_jump(s.phase, i.air, s.jumped, i.vel[1] < 0.0, a_fresh, chest) {
         s.jumped = true;
-        s.pending = Some(Request::Bounce([i.vel[0] * JUMP_KEEP, JUMP_UP, i.vel[2] * JUMP_KEEP]));
+        s.pending = Some((Request::Bounce([i.vel[0] * JUMP_KEEP, JUMP_UP, i.vel[2] * JUMP_KEEP]), i.tick));
         if let Some(at) = place(s.phase, i.tick, head) {
             s.phase = Phase::Back { from: at, since: i.tick };
             crate::impact::glint(at, [1.0, 1.0, 1.0, 0.9], 0.6);
@@ -243,9 +248,21 @@ pub fn mark_bonus(key: u64) -> f32 {
     }
 }
 
-/// The cap jump's bounce, once (lib.rs applies it with the tick's other requests).
-pub fn take_request() -> Option<Request> {
-    STATE.lock().unwrap_or_else(|e| e.into_inner()).pending.take()
+/// The cap jump's bounce, once (lib.rs applies it with the tick's other requests); one a couple of
+/// ticks old (another request had the tick) is dropped: no late launch off the ground.
+pub fn take_request(tick: u32) -> Option<Request> {
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    match s.pending {
+        Some((r, at)) if tick.wrapping_sub(at) <= 1 => {
+            s.pending = None;
+            Some(r)
+        }
+        Some(_) => {
+            s.pending = None;
+            None
+        }
+        None => None,
+    }
 }
 
 /// What hud.rs draws: where the cap is and its spin (radians); None on his head.
