@@ -278,6 +278,15 @@ pub enum Attack {
     Roll,
     RollTackle,
     WallKick,
+    /// Part 16 (artmoves.rs): the element strikes (RB in a string: 0 fists, 1 sword, 2 hammer,
+    /// 3 Chain Chomp, 4 boomerang), the Weapon Arts (L1 + X: 5-9 the same way round), 10 the
+    /// Volcano Kick's burst of fire where it lands
+    Art(u8),
+    /// the weapon's Special (L1 + R1, specials.rs): a pulse at its level (0-5), its last burst
+    Special(u8),
+    SpecialEnd,
+    /// Cappy (D-pad left, cappy.rs) striking
+    CapHit,
 }
 
 /// Every attack but the fireball's levels, in a fixed order: their codes on the wire (coop.rs).
@@ -320,9 +329,17 @@ const FIRE_CODE: u8 = 200;
 const FIRE_MAX: u8 = FIRE_CODE + 5;
 /// the attacks added once CODES was full (after the fireball's levels); only ever add at the end
 const LATE_CODE: u8 = FIRE_MAX + 1;
-const LATE_CODES: [Attack; 3] = [Attack::Roll, Attack::RollTackle, Attack::WallKick];
+const LATE_CODES: [Attack; 22] = [
+    Attack::Roll, Attack::RollTackle, Attack::WallKick,
+    Attack::Art(0), Attack::Art(1), Attack::Art(2), Attack::Art(3), Attack::Art(4), Attack::Art(5), Attack::Art(6), Attack::Art(7), Attack::Art(8), Attack::Art(9), Attack::Art(10),
+    Attack::Special(0), Attack::Special(1), Attack::Special(2), Attack::Special(3), Attack::Special(4), Attack::Special(5), Attack::SpecialEnd,
+    Attack::CapHit,
+];
 /// not an attack: an impact's flat share (`impact`), the share as the hit's scale
 pub const IMPACT_CODE: u8 = 199;
+
+/// Part 16: every blow of Mario's 5% down (ini `part16_damage_factor`)
+const PART16_ALL: f32 = 0.95;
 
 /// The sword's blows x this (Part 12): its blade went from 1.45 to 1.80 m and the sweep reaches as
 /// far as the blade (~20% more enemies and targets); its lunges stop 0.2 m farther (swordmoves.rs)
@@ -393,6 +410,15 @@ impl Attack {
             // L2's roll: bowling them over like the boulder, the tackle a sweep, the wall strike a kick
             Attack::Roll | Attack::RollTackle => Attack::Sweep.spec(),
             Attack::WallKick => Attack::Kick.spec(),
+            // Part 16: the element strikes and the arts stagger as the blow they look like; the
+            // Special's pulses as punches, its burst as a ground pound; Cappy a punch's
+            Attack::Art(0 | 10) => Attack::Stomp.spec(),
+            Attack::Art(1 | 6) => Attack::Sweep.spec(),
+            Attack::Art(3 | 9) => Attack::Kick.spec(),
+            Attack::Art(4) => Attack::Punch.spec(),
+            Attack::Art(_) => Attack::GroundPound.spec(),
+            Attack::Special(_) | Attack::CapHit => Attack::Punch.spec(),
+            Attack::SpecialEnd => Attack::GroundPound.spec(),
             // (the banana and the shells on the sweep's bullet: the one knockdown() turns into a
             // knockdown for a moment)
             Attack::Slip | Attack::ShellHit => Attack::Sweep.spec(),
@@ -576,6 +602,23 @@ impl Attack {
             Attack::Roll => (5.0, "damage_roll"),
             Attack::RollTackle => (9.0, "damage_roll_tackle"),
             Attack::WallKick => (12.0, "damage_wall_kick"),
+            // Part 16: the element strikes (a string's heavy blow, the whirls' per hit), the arts
+            // (heavy, from the guard), the Special's pulses by level and its burst (it costs a
+            // coin), Cappy only a tap (it's for the combo)
+            Attack::Art(0) => (10.0, "damage_flame_knuckle"),
+            Attack::Art(1) => (10.0, "damage_thunder_rush"),
+            Attack::Art(2) => (12.0, "damage_frost_pillar"),
+            Attack::Art(3) => (7.0, "damage_blood_whirl"),
+            Attack::Art(4) => (4.0, "damage_venom_cyclone"),
+            Attack::Art(5) => (13.0, "damage_volcano_kick"),
+            Attack::Art(6) => (12.0, "damage_lightning_lance"),
+            Attack::Art(7) => (13.0, "damage_avalanche"),
+            Attack::Art(8) => (13.0, "damage_wrecking_ball"),
+            Attack::Art(9) => (7.0, "damage_twin_fang"),
+            Attack::Art(_) => (6.0, "damage_volcano_burst"),
+            Attack::Special(level) => (3.0 + 0.6 * level.min(5) as f32, "damage_special"),
+            Attack::SpecialEnd => (10.0, "damage_special_end"),
+            Attack::CapHit => (2.0, "damage_cap"),
             // the hook's moves: setting things up more than hurting (the flight and the crash are
             // the show), the swing kick a strong blow for the risk of the swing
             Attack::HomeRun => (14.0, "damage_home_run"),
@@ -772,6 +815,25 @@ impl Attack {
         }
     }
 
+    /// Part 16: the weapons behind the fists catch up (the logs: the fists did most of the
+    /// fighting): the sword's and the hammer's blows x1.1, the Chain Chomp's x1.15, the
+    /// boomerang's x1.25.
+    fn tuning(self) -> f32 {
+        let name = format!("{self:?}");
+        let hammer = name.starts_with("Hammer")
+            || matches!(self, Attack::HammerSmash | Attack::Quake | Attack::QuakeBig | Attack::Titan | Attack::Flurry | Attack::FlurryEnd | Attack::Golf | Attack::GolfDrag | Attack::Pound | Attack::Comet | Attack::CometRing);
+        let chomp = name.starts_with("Chomp") || matches!(self, Attack::Chain | Attack::ChainEnd | Attack::Lasso | Attack::Frenzy | Attack::FrenzyEnd);
+        if name.starts_with("Sword") || hammer {
+            1.1
+        } else if chomp {
+            1.15
+        } else if name.starts_with("Rang") {
+            1.25
+        } else {
+            1.0
+        }
+    }
+
     /// A blow that drives him back hard enough to slam him into a wall right behind (WALL!).
     pub fn splats(self) -> bool {
         matches!(self, Attack::SuperPunch(_) | Attack::Dropkick | Attack::IceRocket(_) | Attack::RollTackle | Attack::WallKick)
@@ -889,6 +951,8 @@ impl Attack {
             Attack::Roll => 1.0,
             Attack::RollTackle => 1.2,
             Attack::WallKick => 1.3,
+            Attack::Art(_) => 1.3,
+            Attack::Special(_) | Attack::SpecialEnd | Attack::CapHit => 1.0,
             Attack::HomeRun | Attack::Bowled | Attack::Tether => 1.0,
             Attack::SwingKick => 1.3,
             Attack::MaxFlurry | Attack::MaxUpper | Attack::MaxQuake | Attack::MaxCyclone | Attack::MaxStarCut => 1.3,
@@ -997,6 +1061,14 @@ impl Attack {
             Attack::Roll => 30,
             Attack::RollTackle => 12,
             Attack::WallKick => 20,
+            // (the whirls hit each a few times: Blood Whirl, Venom Cyclone, Twin Fang's cuts; the
+            // Special's pulses come on its own pace, specials.rs)
+            Attack::Art(3 | 4) => 6,
+            Attack::Art(9) => 5,
+            Attack::Art(_) => 12,
+            Attack::Special(_) => 1,
+            Attack::SpecialEnd => 30,
+            Attack::CapHit => 10,
             Attack::FireSweep | Attack::Ember | Attack::Trample | Attack::VenomCloud | Attack::Frostbite | Attack::Hemorrhage | Attack::PoisonTick | Attack::Shock | Attack::ShockArc(_) => 1,
             // (the sword's bolts come on their own pace: bolt.rs)
             Attack::Bolt(_) | Attack::BoltBlast | Attack::Javelin(_) | Attack::Storm | Attack::StormEnd => 1,
@@ -2439,6 +2511,9 @@ fn take_share(handle: &FieldInsHandle, attack: Attack, scale: f32) -> Option<boo
     let (default, key) = attack.percent();
     let (factor, boss_factor) = damage_factors(reforged());
     let mut pct = config_f32(key, default) * scale * config_f32("damage_factor", factor);
+    // (Part 16: the weapons that lagged behind the fists catch up, and everything is 5% down for
+    // all the new ways to hit: the user's "if Mario gets too strong")
+    pct *= attack.tuning() * config_f32("part16_damage_factor", PART16_ALL);
     // (what it is on a regular enemy: Star Power drains by it, starpower.rs)
     let regular = pct;
     if boss {

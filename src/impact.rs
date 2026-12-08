@@ -67,16 +67,17 @@ fn feel(attack: Attack) -> Option<(u32, f32, bool)> {
         Attack::Uppercut | Attack::Flurry | Attack::Shell | Attack::GolfDrag => Some((1, 0.8, false)),
         Attack::Meteor | Attack::Palm | Attack::Chain | Attack::AirHit | Attack::Rise => Some((2, 1.0, false)),
         Attack::ChainEnd => Some((5, 1.4, true)),
-        // the hammer: every blow stops the world a moment, its heavy ones longer (a titan's)
-        Attack::HammerAir | Attack::HammerRise | Attack::Pound => Some((4, 1.2, false)),
-        Attack::Hammer | Attack::HammerWide => Some((6, 1.4, false)),
+        // the hammer: every blow stops the world a moment, its heavy ones longer (a titan's); Part
+        // 16: half what it was (it made the hammer a wait: "it slows the screen down, it's not fun")
+        Attack::HammerAir | Attack::HammerRise | Attack::Pound => Some((2, 1.2, false)),
+        Attack::Hammer | Attack::HammerWide => Some((3, 1.4, false)),
         Attack::UppercutTop | Attack::Launch => Some((5, 1.4, true)),
-        Attack::Quake => Some((6, 1.5, true)),
+        Attack::Quake => Some((3, 1.5, true)),
         Attack::PalmBurst => Some((4, 1.3, true)),
-        Attack::Golf => Some((6, 1.5, true)),
-        Attack::HammerSmash | Attack::QuakeBig => Some((8, 1.7, true)),
+        Attack::Golf => Some((3, 1.5, true)),
+        Attack::HammerSmash | Attack::QuakeBig => Some((4, 1.7, true)),
         Attack::MeteorLand => Some((6, 1.6, true)),
-        Attack::FlurryEnd | Attack::Titan => Some((10, 1.9, true)),
+        Attack::FlurryEnd | Attack::Titan => Some((5, 1.9, true)),
         Attack::GroundPound => Some((4, 1.3, true)),
         Attack::Shockwave => Some((3, 1.0, true)),
         // (the giant fireball's burn and Mega's steps: no hold, they come again and again)
@@ -118,6 +119,14 @@ fn feel(attack: Attack) -> Option<(u32, f32, bool)> {
         Attack::Roll => Some((1, 0.9, false)),
         Attack::RollTackle => Some((2, 1.1, false)),
         Attack::WallKick => Some((4, 1.3, true)),
+        // Part 16: the element strikes and arts land heavy, the whirls' hits light; the Special's
+        // pulses only spark, its burst a finisher's; Cappy a tap
+        Attack::Art(3 | 4 | 9) => Some((1, 1.0, false)),
+        Attack::Art(0 | 1 | 10) => Some((3, 1.4, true)),
+        Attack::Art(_) => Some((4, 1.6, true)),
+        Attack::Special(_) => Some((0, 0.9, false)),
+        Attack::SpecialEnd => Some((5, 1.8, true)),
+        Attack::CapHit => Some((1, 0.8, false)),
         Attack::HomeRun => Some((6, 1.5, true)),
         Attack::Bowled => Some((0, 0.9, false)),
         Attack::RideBlow => Some((2, 1.2, false)),
@@ -160,8 +169,8 @@ fn feel(attack: Attack) -> Option<(u32, f32, bool)> {
         Attack::SuperPunch(_) => Some((8, 1.7, true)),
         // the hammer's: heavy holds, its small thrown ones a tick; the Chomp's light ones, its toss a
         // solid one; the skim none (from afar)
-        Attack::HammerCharge | Attack::Comet => Some((4, 1.3, false)),
-        Attack::HammerChargeSlam => Some((8, 1.7, true)),
+        Attack::HammerCharge | Attack::Comet => Some((2, 1.3, false)),
+        Attack::HammerChargeSlam => Some((4, 1.7, true)),
         Attack::CometRing => Some((6, 1.6, true)),
         Attack::HammerBro => Some((1, 0.9, false)),
         Attack::ChompRush => Some((3, 1.2, false)),
