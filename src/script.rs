@@ -414,6 +414,16 @@ pub const HAMMER_STUN: u16 = 75;
 pub const CHOMP_SLAM: u16 = 76;
 pub const CHOMP_HARPOON: u16 = 77;
 pub const CHOMP_YANK: u16 = 78;
+/// The element strikes (Part 16, artmoves.rs; RB in the middle of a combo string): this to + 4, one
+/// a weapon (fists, sword, hammer, Chain Chomp, boomerang)
+#[allow(dead_code)] // (picked by the combo and Special code, Part 16)
+pub const STRIKE: u16 = 79;
+/// The Weapon Arts (L1 held + X): this to + 4, in the same order
+#[allow(dead_code)] // (picked by the combo and Special code, Part 16)
+pub const ART: u16 = 84;
+/// The Specials' channel poses (L1 + R1): this to + 4, in the same order
+#[allow(dead_code)] // (picked by the combo and Special code, Part 16)
+pub const SPECIAL: u16 = 89;
 
 /// One of the Star Sword's moves.
 pub fn is_sword(id: u16) -> bool {
@@ -517,6 +527,7 @@ const ZEUS: Move = Move {
     ..BASE
 };
 
+use crate::artmoves as art;
 use crate::chompmoves as chomp;
 use crate::fistmoves as fist;
 use crate::hammermoves as hammer;
@@ -606,6 +617,21 @@ pub const MOVES: &[Move] = &[
     chomp::SLAM,
     chomp::HARPOON,
     chomp::YANK,
+    art::STRIKES[0],
+    art::STRIKES[1],
+    art::STRIKES[2],
+    art::STRIKES[3],
+    art::STRIKES[4],
+    art::ARTS[0],
+    art::ARTS[1],
+    art::ARTS[2],
+    art::ARTS[3],
+    art::ARTS[4],
+    art::SPECIALS[0],
+    art::SPECIALS[1],
+    art::SPECIALS[2],
+    art::SPECIALS[3],
+    art::SPECIALS[4],
 ];
 
 // ---- playing them ---------------------------------------------------------------------------
@@ -1177,10 +1203,10 @@ mod tests {
     #[test]
     fn every_id_has_its_move() {
         // (the last id of each table: indexing MOVES by an id with no data would panic)
-        for id in [ZEUS_THROW, SW_DRAW_AIR, FIST_DROPKICK, HAMMER_COMET, CHOMP_FRENZY, RANG_CATCH, SWAMP, SW_LEAP, SW_CALIBUR, SW_RICOCHET, SW_SHEATH, SW_TRICK, HAMMER_STUN, CHOMP_SLAM, CHOMP_HARPOON, CHOMP_YANK] {
+        for id in [ZEUS_THROW, SW_DRAW_AIR, FIST_DROPKICK, HAMMER_COMET, CHOMP_FRENZY, RANG_CATCH, SWAMP, SW_LEAP, SW_CALIBUR, SW_RICOCHET, SW_SHEATH, SW_TRICK, HAMMER_STUN, CHOMP_SLAM, CHOMP_HARPOON, CHOMP_YANK, SPECIAL + 4] {
             assert!((id as usize) < MOVES.len(), "{id}");
         }
-        assert_eq!(MOVES.len(), CHOMP_YANK as usize + 1);
+        assert_eq!(MOVES.len(), SPECIAL as usize + 5);
     }
 
     #[test]
