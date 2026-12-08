@@ -2637,6 +2637,9 @@ pub fn fight_focus(state: &sm64::SM64MarioState, targets: &[Target]) -> Option<(
 static STICKY: std::sync::Mutex<Option<(u64, std::time::Instant)>> = std::sync::Mutex::new(None);
 /// it holds this long (s); another enemy must score this much better (SM64 units: ~3.5 m nearer)
 const STICKY_FOR: f32 = 2.0;
+/// a Head Bonk needs a body this tall or wide (m): a giant, not a man-sized boss
+const BONK_HEIGHT: f32 = 3.0;
+const BONK_RADIUS: f32 = 1.3;
 const STICKY_BONUS: f32 = 350.0;
 
 /// Mario struck `key` (a blow up close), or it struck him.
@@ -2678,7 +2681,7 @@ pub fn frame_target(mario: glam::Vec3, targets: &[Target], focus: Option<u64>) -
         .or_else(|| targets.iter().filter(live).filter(|t| t.height > STOMP_HEIGHT || t.radius > 120.0).min_by(|a, b| gap(a).total_cmp(&gap(b))))?;
     let big = pick.height > STOMP_HEIGHT || pick.radius > 120.0;
     let open = big && pick.handle.as_ref().is_some_and(crate::swing::is_open);
-    Some(crate::lakitu::Framed { feet: pick.feet(), top: top_of(pick), big, open })
+    Some(crate::lakitu::Framed { feet: pick.feet(), top: top_of(pick), big, open, key: pick.key })
 }
 
 /// A big enemy near Mario starting an attack (its first moments): its feet and the top to keep in
@@ -3752,7 +3755,8 @@ impl Combat {
         let head_open = crate::swing::is_open(handle) && !liftable(handle) && {
             let me = player.modules.physics.position;
             let me = glam::Vec3::new(me.0, me.1, me.2);
-            crate::colossus::titan(handle).is_some_and(|t| {
+            // (a big body: a man-sized boss's head is right by him)
+            crate::colossus::titan(handle).filter(|t| t.height > BONK_HEIGHT || t.radius > BONK_RADIUS).is_some_and(|t| {
                 let head = t.head_seen();
                 me.distance(head) < crate::critical::HEAD_REACH
                     || (me.y > t.feet.y + t.height * 0.5 && (me - t.feet).with_y(0.0).length() < t.radius + 0.5)

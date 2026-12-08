@@ -3740,16 +3740,14 @@ fn frame(data: &FD4TaskData) {
         lakitu::set_fight(focus.map(|(c, up, _)| (c, up)));
         lakitu::set_crowd(combat::crowd(&targets));
         // (Part 14: the one the view keeps whole, head to feet; a big one's attack starting)
-        {
-            let feet = glam::Vec3::new(here.0, here.1, here.2);
-            lakitu::set_framed(combat::frame_target(feet, &targets, focus.map(|f| f.2)));
-            lakitu::set_threat(combat::threat(feet, &targets));
-        }
+        let framed = combat::frame_target(glam::Vec3::new(here.0, here.1, here.2), &targets, focus.map(|f| f.2));
+        lakitu::set_framed(framed);
+        lakitu::set_threat(combat::threat(glam::Vec3::new(here.0, here.1, here.2), &targets));
         match lakitu::position() {
             Some(cam) => {
                 let feet = to_er(m.origin, m.state.position);
                 // (never the one he fights: the one framed and the one the fight stays with)
-                let keep: Vec<u64> = focus.map(|f| f.2).into_iter().chain(combat::sticky()).collect();
+                let keep: Vec<u64> = focus.map(|f| f.2).into_iter().chain(framed.map(|f| f.key)).chain(combat::sticky()).collect();
                 combat::fade_occluders(&targets, cam, glam::Vec3::new(feet.0, feet.1 + 0.7, feet.2), &keep);
             }
             None => combat::restore_faded(),

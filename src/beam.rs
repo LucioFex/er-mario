@@ -74,6 +74,10 @@ fn shove(wcm: &mut WorldChrMan, h: &eldenring::cs::FieldInsHandle, by: Vec3, ray
         return;
     }
     let Some(chr) = wcm.chr_ins_by_handle_mut(h) else { return };
+    // (the burst may just have finished him)
+    if chr.modules.data.hp <= 0 {
+        return;
+    }
     let ph = &mut chr.modules.physics;
     let at = Vec3::new(ph.position.0, ph.position.1, ph.position.2);
     let chest = at + Vec3::Y * 0.8;

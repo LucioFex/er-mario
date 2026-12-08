@@ -178,6 +178,12 @@ pub fn active() -> bool {
     with(|s| s.ride.is_some())
 }
 
+/// Whether `h` is the enemy Mario rides now (nothing else may move it: unstack.rs).
+pub fn is_ridden(h: &FieldInsHandle) -> bool {
+    let k = crate::combat::handle_key(h);
+    with(|s| s.ride.as_ref().is_some_and(|r| crate::combat::handle_key(&r.mob) == k))
+}
+
 /// For the HUD while he rides: the share of its time left and of its health (0-1). (The render
 /// thread's: what the game thread last saw, the characters aren't read there.)
 pub fn hud() -> Option<(f32, f32)> {

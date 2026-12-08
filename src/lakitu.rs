@@ -278,6 +278,8 @@ pub struct Framed {
     /// a big body (a giant, a dragon), and its stance broken right now (the view goes to its head)
     pub big: bool,
     pub open: bool,
+    /// its key (combat.rs: never faded out while framed)
+    pub key: u64,
 }
 
 static FRAMED: Mutex<Option<Framed>> = Mutex::new(None);
@@ -848,6 +850,13 @@ pub fn update(
         let head_now = mario + Vec3::Y * FOCUS_HEIGHT * ks;
         let hider = bodies.iter().copied().find(|(p, r, h)| occludes(cam.pos, head_now, *p, *r * HIDDEN_SHARE, *h));
         cam.hidden_for = if hider.is_some() { cam.hidden_for + dt } else { 0.0 };
+        // (not up on it, riding it or right against it: the line goes through it then whatever the
+        // yaw, and colossus.rs / the ride keep the camera round)
+        let on_it = COLOSSUS.lock().unwrap_or_else(|e| e.into_inner()).is_some() || crate::bossride::active();
+        let hider = hider.filter(|(p, r, _)| !on_it && (mario - *p).with_y(0.0).length() > r * HIDDEN_SHARE + 0.5);
+        if hider.is_none() {
+            cam.hidden_for = 0.0;
+        }
         if let Some((p, _, _)) = hider.filter(|_| cam.hidden_for > HIDDEN_AFTER && cam.target_yaw.is_none() && !manual && cam.fp.is_none()) {
             let out = (mario - p).with_y(0.0);
             if out.length() > 0.3 {
