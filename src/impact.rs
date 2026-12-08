@@ -266,6 +266,23 @@ pub fn stop(attack: Attack) -> u32 {
     }
 }
 
+/// One blow sweeping through a crowd is felt this many times (its sound, rumble, shake, hit-stop),
+/// the rest of those it struck within this long (s) only spark: six thuds in one tick sounded
+/// like a glitch.
+const FEEDBACK_EACH: u32 = 2;
+const FEEDBACK_WINDOW: f32 = 0.05;
+static LAST_BLOW: std::sync::Mutex<Option<(u8, std::time::Instant, u32)>> = std::sync::Mutex::new(None);
+
+/// The blow `code` landing `age` s after the last one landed (`prev`: its code, and how many
+/// times in a row it's landed): how many times now, and whether this one is felt in full.
+fn gate(prev: Option<(u8, u32)>, code: u8, age: f32) -> (u32, bool) {
+    let n = match prev {
+        Some((c, n)) if c == code && age < FEEDBACK_WINDOW => n + 1,
+        _ => 1,
+    };
+    (n, n <= FEEDBACK_EACH)
+}
+
 /// Game thread: a blow landed at `at` (the target's chest) from Mario at `from`.
 pub fn hit(at: Vec3, from: Vec3, attack: Attack) {
     // the super jump punch knocks coins out (Super Smash Bros.), the finishers stars
@@ -290,6 +307,21 @@ pub fn hit(at: Vec3, from: Vec3, attack: Attack) {
     let (stop, size, heavy) = if mega { (self::stop(attack), size * 1.6, true) } else { (stop, size, heavy) };
     // on the near side of the target, a little towards Mario
     spark(at + (from - at).normalize_or_zero() * 0.35, size, WHITE);
+    // (the same blow on the third one of a crowd and on: only its spark, `gate`)
+    {
+        let mut last = LAST_BLOW.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = last.map(|(c, t, n)| ((c, n), t.elapsed().as_secs_f32()));
+        let (n, full) = gate(prev.map(|p| p.0), attack.code(), prev.map_or(f32::MAX, |p| p.1));
+        // (the window runs from the blow's first landing, not its last)
+        let since = match *last {
+            Some((_, t, _)) if n > 1 => t,
+            _ => std::time::Instant::now(),
+        };
+        *last = Some((attack.code(), since, n));
+        if !full {
+            return;
+        }
+    }
     // (the pad feels it: rumble.rs)
     crate::rumble::blow(stop, heavy, attack.finisher());
     // a finisher punches the camera in a little, the heavier the further
@@ -1476,6 +1508,16 @@ mod tests {
         assert_eq!(stops, [2, 3, 3, 6]);
         assert!(feel(Attack::SwordSlash(3)).unwrap().2, "the chop shakes the camera");
         assert!(!feel(Attack::SwordSlash(1)).unwrap().2);
+    }
+
+    #[test]
+    fn a_blow_through_a_crowd_is_felt_twice() {
+        assert_eq!(gate(None, 5, 0.0), (1, true));
+        assert_eq!(gate(Some((5, 1)), 5, 0.01), (2, true));
+        assert_eq!(gate(Some((5, 2)), 5, 0.02), (3, false));
+        // (another blow, or the same one later: felt again)
+        assert_eq!(gate(Some((5, 4)), 6, 0.01), (1, true));
+        assert_eq!(gate(Some((5, 4)), 5, 0.2), (1, true));
     }
 
     #[test]

@@ -103,6 +103,7 @@ mod rangmoves;
 mod reaction;
 mod rbmoves;
 mod volley;
+mod unstack;
 mod bat;
 mod maxfin;
 mod skillshot;
@@ -3703,6 +3704,19 @@ fn frame(data: &FD4TaskData) {
             let _span = perf::span(perf::TARGETS);
             combat::nearby(&here, 8.0 * size_factor(), m.origin)
         };
+        // (a crowd piled into itself by the mod's own moves: eased apart, unstack.rs)
+        {
+            let havok = unsafe { eldenring::cs::CSHavokMan::instance() }.ok();
+            let ray = |from: glam::Vec3, to: glam::Vec3| {
+                let d = to - from;
+                havok
+                    .as_ref()?
+                    .phys_world
+                    .cast_ray(RAY_FILTER, &HavokPosition(from.x, from.y, from.z, 0.0), eldenring::position::PositionDelta(d.x, d.y, d.z), player_ref)
+                    .map(|h| glam::Vec3::new(h.0, h.1, h.2))
+            };
+            unstack::tick(&targets, glam::Vec3::new(here.0, here.1, here.2), &ray);
+        }
         let no_stomp = m.combat.stomp_limits(&targets, m.state.action & 0x800 == 0);
         // breakable props (crates, jars, clutter, many tiny or invisible) never bounce Mario like a
         // stomped enemy when he drops onto them (he bounced off "nothing"); ground pounds still break them
