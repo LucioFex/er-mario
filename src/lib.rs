@@ -21,6 +21,7 @@ mod cannon;
 mod carpet;
 mod carry;
 mod chomp;
+mod artmoves;
 mod chompmoves;
 mod chompslam;
 mod collision;
