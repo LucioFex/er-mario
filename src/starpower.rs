@@ -161,7 +161,8 @@ impl Chord {
             return (false, self.eaten);
         }
         match (self.lb_at, self.rb_at) {
-            (Some(a), Some(b)) if armed && down && a.abs_diff(b) <= CHORD_TICKS => {
+            // (together, or R1 while L1 is held: the guard's L1 first, Part 16)
+            (Some(a), Some(b)) if armed && down && (a.abs_diff(b) <= CHORD_TICKS || b.wrapping_sub(a) < u32::MAX / 2) => {
                 self.eaten = true;
                 (true, true)
             }
@@ -338,47 +339,60 @@ pub fn fire_trail(tick: u32, moving: bool) -> bool {
 }
 
 /// What LB + RB did this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pressed {
     /// nothing together
     No,
     /// together, but there's nothing to let out (a buzz)
     Nothing,
-    /// Star Power on
-    On,
+    /// the weapon's special (Part 16, specials.rs): Star Power isn't on
+    Special,
     /// the STAR BLAST: its worth
     Blast(f32),
 }
 
 /// LB and RB held now (lib.rs, before the weapon switch and the fireball), `free` (no menu, no trap
 /// kit, not Mega): what they did, and whether they're the chord's now (eaten: nobody else gets
-/// them). Only with a Star or the power on: without, LB and RB are their own.
+/// them). Part 16: L1 held (the guard) and then R1 is the chord too; Star Power on, it's its
+/// STAR BLAST, otherwise the weapon's special (specials.rs).
 pub fn chord(lb: bool, rb: bool, free: bool, tick: u32) -> (Pressed, bool) {
     let mut s = state();
-    let armed = free && (s.power.banked || s.power.active);
-    let (fired, eat) = s.chord.step(lb, rb, armed, tick);
+    let (fired, eat) = s.chord.step(lb, rb, free, tick);
     if !fired {
         return (Pressed::No, eat);
     }
     // (on: the blast, once it's been on a moment; a buzz before)
     let pressed = if s.power.active {
         s.power.blast().map_or(Pressed::Nothing, Pressed::Blast)
-    } else if s.power.activate() {
-        Pressed::On
     } else {
-        Pressed::Nothing
+        Pressed::Special
     };
     drop(s);
-    match pressed {
-        Pressed::On => {
-            log(format!("starpower: on ({TIME:.0} s)"));
-            crate::style::callout("STAR POWER", None, [1.0, 0.85, 0.35], true, 0.0);
-            sound(SOUND_POWER_UP, 0.35);
-            music(true);
-        }
-        Pressed::Nothing => sound(SOUND_BUZZ, 0.3),
-        _ => {}
+    if pressed == Pressed::Nothing {
+        sound(SOUND_BUZZ, 0.3);
     }
     (pressed, eat)
+}
+
+/// D-pad right held (Part 16: Star Power's own button now, lib.rs): it goes on with a Star banked;
+/// true if it did.
+pub fn activate() -> bool {
+    let mut s = state();
+    if !s.power.activate() {
+        return false;
+    }
+    drop(s);
+    log(format!("starpower: on ({TIME:.0} s)"));
+    crate::style::callout("STAR POWER", None, [1.0, 0.85, 0.35], true, 0.0);
+    sound(SOUND_POWER_UP, 0.35);
+    music(true);
+    true
+}
+
+/// A Star is banked (D-pad right held turns it on rather than the Mega Mushroom).
+pub fn banked() -> bool {
+    let s = state();
+    s.power.banked && !s.power.active
 }
 
 /// SM64's power-up music (the cap's volume), not stopped under a cap's or Mega's own.
@@ -582,10 +596,14 @@ mod tests {
         assert_eq!(c.step(false, true, true, 20), (false, false));
         assert_eq!(c.step(true, true, true, 22), (true, true));
         assert_eq!(c.step(false, false, true, 23), (false, false));
-        // (too far apart: no chord, nothing eaten)
+        // (L1 held a while, the guard, and then R1: the chord all the same, Part 16)
         assert_eq!(c.step(true, false, true, 30), (false, false));
-        assert_eq!(c.step(true, true, true, 36), (false, false));
+        assert_eq!(c.step(true, true, true, 36), (true, true));
         assert_eq!(c.step(false, false, true, 37), (false, false));
+        // (R1 held a while, the fireball's charge, and then L1: no chord, nothing eaten)
+        assert_eq!(c.step(false, true, true, 38), (false, false));
+        assert_eq!(c.step(true, true, true, 48), (false, false));
+        assert_eq!(c.step(false, false, true, 49), (false, false));
         // (not armed: no Star, a menu, the kit: nothing, the buttons their own)
         assert_eq!(c.step(true, false, false, 40), (false, false));
         assert_eq!(c.step(true, true, false, 41), (false, false));

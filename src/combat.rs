@@ -1086,6 +1086,8 @@ impl Attack {
             // Special's pulses come on its own pace, specials.rs)
             Attack::Art(3 | 4) => 6,
             Attack::Art(9) => 5,
+            // (the Wrecking Ball: its chain's line, then its impact 4 ticks on)
+            Attack::Art(8) => 3,
             Attack::Art(_) => 12,
             Attack::Special(_) => 1,
             Attack::SpecialEnd => 30,

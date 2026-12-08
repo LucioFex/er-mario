@@ -88,6 +88,7 @@ mod revive;
 mod script;
 mod sfx;
 mod sm64;
+mod specials;
 mod squish;
 mod starpower;
 mod starstep;
@@ -2662,6 +2663,7 @@ fn frame(data: &FD4TaskData) {
             }
             let id = m.id;
             cappy::clear();
+            specials::clear();
             // (nothing of his left behind: flights, a ride, the star music)
             roll::clear();
             hitfreeze::clear();
@@ -3306,6 +3308,7 @@ fn frame(data: &FD4TaskData) {
         timing::clear();
         m.traps.clear();
         cappy::clear();
+        specials::clear();
         bat::clear();
         maxfin::clear();
         reaction::clear();
@@ -3332,6 +3335,7 @@ fn frame(data: &FD4TaskData) {
         m.moving.clear(&mut m.havok);
         let id = m.id;
         cappy::clear();
+        specials::clear();
         roll::clear();
         hitfreeze::clear();
         rumble::stop();
@@ -4082,6 +4086,13 @@ fn frame(data: &FD4TaskData) {
                 l_hammer = false;
                 b_fire = false;
             }
+            // (Part 16: Star Power off, L1 + R1 is the weapon's special for a coin, specials.rs)
+            if pressed == starpower::Pressed::Special && hands_free && !specials::active() {
+                let weapon = m.moves.weapon;
+                if let Some(id) = specials::start(weapon, m.ticks) {
+                    m.moves.queue(moves::Request::Script { id, air: m.state.action & 0x800 != 0, yaw: None }, m.ticks);
+                }
+            }
             if let starpower::Pressed::Blast(worth) = pressed {
                 let feet = to_er(m.origin, m.state.position);
                 let me = glam::Vec3::new(feet.0, feet.1, feet.2);
@@ -4103,6 +4114,41 @@ fn frame(data: &FD4TaskData) {
                 m.combat.deal_scaled(&player_ref.chr_ins, &near, &hits, m.ticks, worth);
                 starpower::blasted(me + glam::Vec3::Y * 0.9, worth, hits.len());
             }
+        }
+        // RB in a string (Part 16): the weapon's element strike, its next blow, once a string (RB is
+        // then the strike's till let go: no fireball charge)
+        {
+            static RB_WAS: AtomicBool = AtomicBool::new(false);
+            static RB_EATEN: AtomicBool = AtomicBool::new(false);
+            let fresh = b_fire && !RB_WAS.swap(b_fire, Ordering::Relaxed);
+            if !b_fire {
+                RB_EATEN.store(false, Ordering::Relaxed);
+            }
+            if fresh && fire_allowed && hands_free && !m.dead && !big && !specials::active() {
+                if let Some(r) = m.moves.strike(m.state.action, m.ticks) {
+                    m.moves.queue(r, m.ticks);
+                    m.fire.cancel_charge();
+                    RB_EATEN.store(true, Ordering::Relaxed);
+                }
+            }
+            if RB_EATEN.load(Ordering::Relaxed) {
+                b_fire = false;
+            }
+        }
+        // the special playing: B is its mash (no dash, no freeflow)
+        if specials::active() {
+            static B_WAS: AtomicBool = AtomicBool::new(false);
+            let fresh = b_dash && !B_WAS.swap(b_dash, Ordering::Relaxed);
+            if !b_dash {
+                B_WAS.store(false, Ordering::Relaxed);
+            }
+            let feet = to_er(m.origin, m.state.position);
+            let playing = script::is_script(m.state.action);
+            if specials::tick(fresh, glam::Vec3::new(feet.0, feet.1, feet.2), playing, m.origin, m.ticks, &mut m.combat, &player_ref.chr_ins) && playing {
+                let air = m.state.action & 0x800 != 0;
+                m.moves.queue(moves::Request::Action(if air { moves::ACT_FREEFALL } else { moves::ACT_IDLE }, 0), m.ticks);
+            }
+            b_dash = false;
         }
         if let Some(w) = m.moves.switch_weapon(l_hammer, hands_free && !big && !bossride::active() && !colossus::active() && !odm::active() && !cannon::holds() && !m.dead && !m.fire.throwing(m.ticks), m.state.action, m.ticks) {
             hammer::set_out(w == weapons::HAMMER);
@@ -5069,6 +5115,14 @@ fn frame(data: &FD4TaskData) {
                 combo.hammer_pitch = 20.0 + 35.0 * b;
                 combo.hammer_scale = 1.0;
             }
+            // the other weapons' guard (L1, Part 16): the hand up in front of his face, a boxer's
+            // (the sword's blade, the Chomp's chain, the boomerang held across with it)
+            if let Some(age) = guard_age.filter(|_| weapon_on != weapons::HAMMER && script_frame.is_none_or(|f| f.c.end != 0)) {
+                let b = (age as f32 / guard::BLEND as f32).min(1.0);
+                if let Some(p) = parts.as_mut() {
+                    reach_ik(p, &state, 0.3 + 0.5 * b, 25.0 + 30.0 * b, None);
+                }
+            }
             // the glide: the right hand up overhead with the boomerang (boomerang.rs spins it there)
             if state.action == moves::ACT_ER_GLIDE && weapon_on == weapons::RANG {
                 if let Some(p) = parts.as_mut() {
@@ -5482,7 +5536,35 @@ fn frame(data: &FD4TaskData) {
                     let p = to_er(m.origin, state.position);
                     impact::cap_change(glam::Vec3::new(p.0, p.1, p.2), cap);
                 }
-                // D-pad right: the Mega Mushroom (he grows on the ground, with room for a giant)
+                // D-pad right: the Mega Mushroom (he grows on the ground, with room for a giant);
+                // with a Star banked, held STAR_HOLD ticks it's Star Power (Part 16: L1 + R1 is the
+                // weapons' specials now) and a tap the Mushroom, on letting go
+                let right = {
+                    const STAR_HOLD: u32 = 15;
+                    static RIGHT_SINCE: std::sync::Mutex<Option<(u32, bool)>> = std::sync::Mutex::new(None);
+                    let mut r = RIGHT_SINCE.lock().unwrap_or_else(|e| e.into_inner());
+                    let held = dpad[3] && !MENU_OPEN.load(Ordering::Relaxed);
+                    match (*r, held) {
+                        (None, true) if starpower::banked() => {
+                            *r = Some((m.ticks, false));
+                            false
+                        }
+                        (None, h) => h,
+                        (Some((at, false)), true) => {
+                            if m.ticks.wrapping_sub(at) >= STAR_HOLD && gameplay && !m.dead {
+                                starpower::activate();
+                                *r = Some((at, true));
+                            }
+                            false
+                        }
+                        (Some(_), true) => false,
+                        (Some((_, used)), false) => {
+                            *r = None;
+                            // (a tap: one tick of "held" for the Mushroom's press)
+                            !used
+                        }
+                    }
+                };
                 let mega_change = {
                     let feet = to_er(m.origin, state.position);
                     let feet = glam::Vec3::new(feet.0, feet.1, feet.2);
@@ -5498,7 +5580,7 @@ fn frame(data: &FD4TaskData) {
                             .cast_ray(RAY_FILTER, &HavokPosition(from.x, from.y, from.z, 0.0), eldenring::position::PositionDelta(d.x, d.y, d.z), player_ref)
                             .map(|h| glam::Vec3::new(h.0, h.1, h.2))
                     };
-                    mega::tick(dpad[3] && !MENU_OPEN.load(Ordering::Relaxed), power_off, can_start, can_stay, || mega::room(feet, ray), id, state.action, feet, m.ticks)
+                    mega::tick(right, power_off, can_start, can_stay, || mega::room(feet, ray), id, state.action, feet, m.ticks)
                 };
                 m.prev_parts = m.parts.take();
                 m.parts = parts;

@@ -406,9 +406,16 @@ pub struct Moves {
     star_tricks: u8,
     air_spun: bool,
     twirl_since: Option<u32>,
-    /// L1 went down at this tick (None: up), and it already went back to the fists
+    /// L1 went down at this tick (None: up), and it's been held past a tap
     lb_since: Option<u32>,
     lb_long: bool,
+    /// Part 16: the guard is L1's (raised as it went down), L1 is down now, and L1 was used for
+    /// something else while held (a Weapon Art: no switch on letting go)
+    lb_guard: bool,
+    lb_down: bool,
+    lb_used: bool,
+    /// the RB element strike was used in this string (once a string)
+    strike_used: bool,
     /// the weapon in hand (weapons.rs)
     pub weapon: u8,
     /// in the sweep, and when it (and the hammer's slam) last ended
@@ -574,6 +581,10 @@ impl Moves {
             twirl_since: None,
             lb_since: None,
             lb_long: false,
+            lb_guard: false,
+            lb_down: false,
+            lb_used: false,
+            strike_used: false,
             weapon: crate::weapons::FISTS,
             in_sweep: false,
             sweep_end: None,
@@ -748,20 +759,32 @@ impl Moves {
     /// riding or holding anyone). A tap takes the next weapon, held a moment the fists: the new one
     /// when it changes.
     pub fn switch_weapon(&mut self, lb: bool, allowed: bool, action: u32, tick: u32) -> Option<u8> {
-        use crate::weapons::FISTS;
+        self.lb_down = lb;
+        // Part 16: L1 is the guard, every weapon's: up at once as it goes down (on his feet, free);
+        // a tap with nothing blocked is the switch (or the swap strike) as ever, held it guards
         let next = match (lb, self.lb_since) {
             (true, None) => {
                 self.lb_since = Some(tick);
                 self.lb_long = false;
+                self.lb_used = false;
+                if allowed && guard_stance(action) && !crate::mega::active() && !self.guard.up() && self.guard.press(tick, 0.0) == crate::guard::Press::Guard {
+                    self.lb_guard = true;
+                    crate::log("guard: up (L1)");
+                }
                 None
             }
             (true, Some(t)) if !self.lb_long && tick.wrapping_sub(t) >= L1_HOLD => {
                 self.lb_long = true;
-                (self.weapon != FISTS).then_some(FISTS)
+                None
             }
             (false, Some(_)) => {
                 self.lb_since = None;
-                (!self.lb_long).then_some(crate::weapons::next(self.weapon))
+                let touched = self.lb_guard && self.guard.touched();
+                if self.lb_guard {
+                    self.lb_guard = false;
+                    self.guard.release(tick);
+                }
+                (!self.lb_long && !self.lb_used && !touched).then_some(crate::weapons::next(self.weapon))
             }
             _ => None,
         };
@@ -809,9 +832,31 @@ impl Moves {
         self.charging
     }
 
-    /// L1 was the Star Power chord's (lib.rs, starpower.rs): its press is no weapon switch.
+    /// L1 was the chord's (lib.rs, starpower.rs: the special, the STAR BLAST): its press is no
+    /// weapon switch, the guard down.
     pub fn cancel_lb(&mut self) {
         self.lb_since = None;
+        if self.lb_guard {
+            self.lb_guard = false;
+            self.guard.release(0);
+        }
+    }
+
+    /// RB pressed (lib.rs, Part 16): in a string, once a string, the weapon's element strike
+    /// (artmoves.rs STRIKES) as its next blow rather than a fireball; None: RB is the fireball's.
+    pub fn strike(&mut self, action: u32, tick: u32) -> Option<Request> {
+        let in_string = self.attack_seen.is_some_and(|t| tick.wrapping_sub(t) <= FLOW_AFTER);
+        if !in_string || self.strike_used || crate::mega::active() || action & (ACT_FLAG_INVULNERABLE | ACT_NO_MOVES) != 0 {
+            return None;
+        }
+        // (a scripted move: only where it may go on to the next)
+        if crate::script::is_script(action) && self.script.cancel() & crate::script::NEXT == 0 {
+            return None;
+        }
+        self.strike_used = true;
+        let id = crate::script::STRIKE + crate::specials::slot(self.weapon);
+        crate::log(format!("moves: RB element strike ({})", crate::script::MOVES[id as usize].name));
+        Some(Request::Script { id, air: action & ACT_FLAG_AIR != 0, yaw: None })
     }
 
     /// Blows of the string so far (the Dodge Offset's step): the Star Sword's by its string's move
@@ -1009,9 +1054,25 @@ impl Moves {
         }
         let punching = a == ACT_PUNCHING || a == ACT_MOVE_PUNCHING;
         let air = a & ACT_FLAG_AIR != 0;
-        // the hammer's guard stays up while B is held on his feet with the hammer
-        if self.guard.up() && (!b || self.weapon != crate::weapons::HAMMER || sword_in_hand || !guard_stance(a) || crate::mega::active()) {
+        // the guard stays up while L1 is held (it raised it), or B on his feet with the hammer
+        let holding = (self.lb_guard && self.lb_down) || (b && self.weapon == crate::weapons::HAMMER && !sword_in_hand);
+        if self.guard.up() && (!holding || !guard_stance(a) || crate::mega::active()) {
             self.guard.release(tick);
+            self.lb_guard = false;
+        }
+        // (the string's over: the RB strike is there again)
+        if !self.attack_seen.is_some_and(|t| tick.wrapping_sub(t) <= FLOW_AFTER) {
+            self.strike_used = false;
+        }
+        // L1 + X: the Weapon Art (artmoves.rs ARTS), out of the guard
+        if x_pressed && self.lb_guard && self.lb_down && allowed && !locked && !crate::mega::active() && a & ACT_FLAG_AIR == 0 {
+            self.lb_used = true;
+            self.lb_guard = false;
+            self.guard.release(tick);
+            let id = crate::script::ART + crate::specials::slot(self.weapon);
+            crate::log(format!("moves: Weapon Art ({})", crate::script::MOVES[id as usize].name));
+            self.attack_seen = Some(tick);
+            return Some(Request::Script { id, air: false, yaw: None });
         }
         // the boomerang's glide: the ground, an enemy step or the hook give it back; it is over
         // when the action isn't its own any more; X throws from the air

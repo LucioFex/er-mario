@@ -78,6 +78,8 @@ pub struct Guard {
     locked_until: Option<u32>,
     /// the Just Guard of this press is spent
     just_spent: bool,
+    /// a blow met this guard (blocked or Just Guarded: L1's tap is then no weapon switch)
+    touched: bool,
     /// B let go at this tick (a quick re-press keeps the blocks and the spent Just Guard)
     released_at: Option<u32>,
 }
@@ -114,6 +116,11 @@ impl Guard {
         }
     }
 
+    /// A blow met this guard since it went up.
+    pub fn touched(&self) -> bool {
+        self.touched
+    }
+
     pub fn up(&self) -> bool {
         self.since.is_some()
     }
@@ -130,6 +137,7 @@ impl Guard {
         if !front || passes {
             return Verdict::Through;
         }
+        self.touched = true;
         if age <= JUST_TICKS && !self.just_spent {
             self.just_spent = true;
             return Verdict::Just;
