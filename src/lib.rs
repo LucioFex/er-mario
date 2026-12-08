@@ -4407,6 +4407,10 @@ fn frame(data: &FD4TaskData) {
         if m.state.action == roll::ACT_ER_ROLL {
             x_move = false;
             y_move = false;
+            // (flying off a crest the ball is in the air: no ground dash out of it)
+            if m.state.velocity[1].abs() > 0.5 {
+                b_dash = false;
+            }
         }
         // (L2 for the sword's pogo: not one going with the hook or R3)
         let z_alone = inputs.button_z != 0 && !b_hook && !r3;
@@ -4604,7 +4608,8 @@ fn frame(data: &FD4TaskData) {
         let roll_since = roll::tick(m.state.action);
         let roll_start = {
             static L2_WAS: AtomicBool = AtomicBool::new(false);
-            let fresh = l2_held && !L2_WAS.swap(l2_held, Ordering::Relaxed);
+            let was = L2_WAS.swap(l2_held, Ordering::Relaxed);
+            let fresh = l2_held && !was;
             let a = m.state.action;
             let on_foot = !m.dead
                 && !RIDING.load(Ordering::Relaxed)
@@ -4630,8 +4635,8 @@ fn frame(data: &FD4TaskData) {
                     req = Some(moves::Request::Action(roll::ACT_ER_WALL_STRIKE, 0));
                 } else if fresh && !b_hook && !r3 && roll::may_start(a) && !carry::holding() && !swing::holding() {
                     req = Some(moves::Request::Action(roll::ACT_ER_ROLL, roll::FROM_TUCK));
-                } else if a == roll::ACT_ER_ROLL && roll_since < roll::TUCK && b_hook {
-                    // (the hook's pull with L2: the tuck gives way to it)
+                } else if a == roll::ACT_ER_ROLL && roll_since < roll::TUCK && (b_hook || r3) {
+                    // (the hook's pull or the grab with L2: the tuck gives way to them)
                     req = Some(moves::Request::Action(roll::ACT_IDLE, 0));
                 }
                 if a & 0x800 == 0 && a & 0x1C0 <= 0x040 && a != roll::ACT_ER_ROLL {

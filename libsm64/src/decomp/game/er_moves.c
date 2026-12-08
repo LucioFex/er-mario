@@ -3571,7 +3571,8 @@ s32 act_er_roll(struct MarioState *m) {
         if (speed > 6.0f && t % (speed > 48.0f ? 4 : 6) == 0) {
             er_sound_soft(SOUND_ACTION_TERRAIN_STEP + (SOUND_TERRAIN_DEFAULT << 16), 0.18f);
         }
-        if (--sErRollLeft <= 0 || speed < ER_ROLL_END) {
+        // (off a crest just now: the air's rules from here on)
+        if (m->actionState == ER_ROLL_GROUND && (--sErRollLeft <= 0 || speed < ER_ROLL_END)) {
             return er_roll_end(m, speed);
         }
     } else {
