@@ -2604,9 +2604,10 @@ pub fn crowd(targets: &[Target]) -> Vec<glam::Vec3> {
 /// The enemy the fight's camera frames with Mario (lakitu.rs): one he's juggling first, else the
 /// nearest hostile around him (those in front of him first); its chest (Elden Ring) and whether
 /// it's up in the air for him.
-pub fn fight_focus(state: &sm64::SM64MarioState, targets: &[Target]) -> Option<(glam::Vec3, bool)> {
+pub fn fight_focus(state: &sm64::SM64MarioState, targets: &[Target]) -> Option<(glam::Vec3, bool, u64)> {
     const REACH: f32 = 900.0;
     let m = state.position;
+    let sticky = sticky();
     let (fx, fz) = (state.face_angle.sin(), state.face_angle.cos());
     targets
         .iter()
@@ -2620,12 +2621,83 @@ pub fn fight_focus(state: &sm64::SM64MarioState, targets: &[Target]) -> Option<(
             }
             let up = crate::juggle::is_juggled(h);
             let cos = if d > 1.0 { (dx * fx + dz * fz) / d } else { 1.0 };
-            let score = (d - t.radius).max(0.0) + 150.0 * (1.0 - cos) - if up { 2000.0 } else { 0.0 };
+            // (the one he's fighting stays: another has to be clearly nearer or more ahead, STICKY_BONUS)
+            let stay = if sticky == Some(t.key) { STICKY_BONUS } else { 0.0 };
+            let score = (d - t.radius).max(0.0) + 150.0 * (1.0 - cos) - if up { 2000.0 } else { 0.0 } - stay;
             let chest = glam::Vec3::new(t.er.0, t.er.1 + t.height * crate::scale() * 0.6, t.er.2);
-            Some((score, chest, up))
+            Some((score, chest, up, t.key))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, c, up)| (c, up))
+        .map(|(_, c, up, k)| (c, up, k))
+}
+
+/// The enemy the camera and the fight stay with a while (Part 14's soft lock, Elden Ring's lock-on
+/// without a button): the one Mario last struck, or that last struck him, and when.
+static STICKY: std::sync::Mutex<Option<(u64, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// it holds this long (s); another enemy must score this much better (SM64 units: ~3.5 m nearer)
+const STICKY_FOR: f32 = 2.0;
+const STICKY_BONUS: f32 = 350.0;
+
+/// Mario struck `key` (a blow up close), or it struck him.
+pub fn stick(key: u64) {
+    *STICKY.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, std::time::Instant::now()));
+}
+
+/// The enemy the fight stays with now, if any.
+pub fn sticky() -> Option<u64> {
+    STICKY.lock().unwrap_or_else(|e| e.into_inner()).filter(|(_, at)| at.elapsed().as_secs_f32() < STICKY_FOR).map(|(k, _)| k)
+}
+
+/// Where a body's top is to keep in view (absolute Y, Elden Ring): a big one's Head bone (its
+/// capsule can be far taller than it, the Fire Giant's 29 m), else its capsule's top; a margin over.
+fn top_of(t: &Target) -> f32 {
+    let capsule = t.feet().y + t.height * crate::scale();
+    if t.height > STOMP_HEIGHT {
+        if let Some(head) = t.handle.as_ref().and_then(crate::colossus::titan).map(|ti| ti.head_seen()) {
+            return head.y + 0.6;
+        }
+    }
+    capsule + 0.3
+}
+
+/// The enemy the view keeps whole, head to feet (lakitu::Framed): the one the fight stays with
+/// (STICKY) if it's near, else the one fought (`focus`, fight_focus's), else the nearest big body
+/// close by (a giant he's under: fight_focus leaves those out of the fight's lean).
+pub fn frame_target(mario: glam::Vec3, targets: &[Target], focus: Option<u64>) -> Option<crate::lakitu::Framed> {
+    const NEAR: f32 = 10.0;
+    let scale = crate::scale();
+    let gap = |t: &Target| ((t.feet() - mario).with_y(0.0).length() - t.radius * scale).max(0.0);
+    let live = |t: &&Target| t.shootable().is_some() && !t.is_prop() && gap(t) < NEAR;
+    let sticky = sticky();
+    let pick = targets
+        .iter()
+        .filter(live)
+        .find(|t| Some(t.key) == sticky)
+        .or_else(|| targets.iter().filter(live).find(|t| Some(t.key) == focus))
+        .or_else(|| targets.iter().filter(live).filter(|t| t.height > STOMP_HEIGHT || t.radius > 120.0).min_by(|a, b| gap(a).total_cmp(&gap(b))))?;
+    let big = pick.height > STOMP_HEIGHT || pick.radius > 120.0;
+    let open = big && pick.handle.as_ref().is_some_and(crate::swing::is_open);
+    Some(crate::lakitu::Framed { feet: pick.feet(), top: top_of(pick), big, open })
+}
+
+/// A big enemy near Mario starting an attack (its first moments): its feet and the top to keep in
+/// view (Part 14's telegraph: the view backs off to show it whole).
+pub fn threat(mario: glam::Vec3, targets: &[Target]) -> Option<(glam::Vec3, f32)> {
+    const NEAR: f32 = 14.0;
+    const FRESH: f32 = 0.9;
+    let wcm = unsafe { WorldChrMan::instance() }.ok()?;
+    targets
+        .iter()
+        .filter(|t| !t.is_prop() && t.hostile && (t.height > STOMP_HEIGHT || t.radius > 120.0))
+        .filter(|t| (t.feet() - mario).with_y(0.0).length() - t.radius * crate::scale() < NEAR)
+        .filter(|t| {
+            let Some(chr) = t.handle.as_ref().and_then(|h| wcm.chr_ins_by_handle(h)) else { return false };
+            let ta = &chr.modules.time_act;
+            let a = &ta.anim_queue[(ta.read_idx % 10) as usize];
+            (3000..4000).contains(&(a.anim_id % 1_000_000)) && a.play_time <= FRESH
+        })
+        .min_by(|a, b| (a.feet() - mario).length_squared().total_cmp(&(b.feet() - mario).length_squared()))
+        .map(|t| (t.feet(), top_of(t)))
 }
 
 /// Big bodies near Mario (Elden Ring feet position, radius and height in m): the camera keeps
@@ -2655,19 +2727,23 @@ pub fn restore_faded() {
 /// Big enemies the camera is inside of, or that stand between it and Mario (`chest`, Elden Ring),
 /// fade out until they're out of the way (a beast sunk into the ground swallowed the view whole when
 /// Mario walked into it). Every frame; each faded one comes back on its own.
-pub fn fade_occluders(targets: &[Target], cam: glam::Vec3, chest: glam::Vec3) {
+/// (Part 14: never the one he fights, `keep`, nor below 0.4: a giant faded to 0.22 for the whole fight
+/// was fighting nothing; Lakitu swings round instead, lakitu.rs)
+pub fn fade_occluders(targets: &[Target], cam: glam::Vec3, chest: glam::Vec3, keep: &[u64]) {
     use glam::Vec3;
-    /// how see-through, and how fast it gets there and back (per second)
-    const FADED: f32 = 0.22;
+    /// how see-through, and how fast it gets there and back (per second); the share of its capsule's
+    /// radius that counts as its body (a beast's capsule is far wider than it)
+    const FADED: f32 = 0.4;
+    const BODY: f32 = 0.7;
     const RATE: f32 = 7.0;
     let mut guard = FADED_STATE.lock().unwrap_or_else(|e| e.into_inner());
     let (faded, last) = guard.get_or_insert_with(|| (HashMap::new(), std::time::Instant::now()));
     let dt = last.elapsed().as_secs_f32().min(0.1);
     *last = std::time::Instant::now();
     let mut want: HashMap<u64, FieldInsHandle> = HashMap::new();
-    for t in targets.iter().filter(|t| t.hostile && (t.height > 220.0 || t.radius > 90.0)) {
+    for t in targets.iter().filter(|t| t.hostile && (t.height > 220.0 || t.radius > 90.0) && !keep.contains(&t.key)) {
         let Some(h) = &t.handle else { continue };
-        let (foot, r, top) = (Vec3::new(t.er.0, t.er.1, t.er.2), t.radius * crate::scale() + 0.35, t.er.1 + t.height * crate::scale() + 0.3);
+        let (foot, r, top) = (Vec3::new(t.er.0, t.er.1, t.er.2), t.radius * crate::scale() * BODY + 0.35, t.er.1 + t.height * crate::scale() + 0.3);
         let inside = |p: Vec3, r: f32| p.y > foot.y - 0.5 && p.y < top && (p - foot).with_y(0.0).length() < r;
         // the camera in it, or the line to Mario through it (not its last bit: Mario next to it)
         let blocks = inside(cam, r) || (1..9).any(|k| inside(cam.lerp(chest, k as f32 / 10.0), r * 0.85));
@@ -3483,6 +3559,10 @@ impl Combat {
                     crate::style::callout("CRITICAL", Some(at), [1.0, 0.85, 0.2], true, 5.0);
                     crate::style::slow_down(0.3);
                     critical_at = true;
+                }
+                // (a blow of his up close that landed: the fight stays with this one a while, STICKY)
+                if took.is_some() && !attack.ranged() && !attack.continuous() {
+                    stick(target.key);
                 }
                 // (a string's finisher that landed: a swap strike right after it is a pair)
                 if took.is_some() && attack.finisher() && swing == 1.0 {

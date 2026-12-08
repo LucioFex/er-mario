@@ -236,6 +236,15 @@ struct Cam {
     scenic: f32,
     /// the view widened for speed (a share of the game's field of view, eased)
     fov_k: f32,
+    /// Part 14's vertical framing: the view's tilt off its own pitch (radians, eased), how far it
+    /// backs off for what doesn't fit (m) and how far the eye sinks under a tall one (m)
+    tilt: f32,
+    vback: f32,
+    vsink: f32,
+    /// how long a big body has hidden Mario from the lens (s), and a big one's attack starting
+    /// close by (0..1, eased)
+    hidden_for: f32,
+    threat: f32,
 }
 
 static CAM: Mutex<Option<Cam>> = Mutex::new(None);
@@ -255,6 +264,34 @@ static FIGHT: Mutex<Option<(Vec3, bool)>> = Mutex::new(None);
 
 pub fn set_fight(target: Option<(Vec3, bool)>) {
     *FIGHT.lock().unwrap_or_else(|e| e.into_inner()) = target;
+}
+
+/// The enemy the view keeps whole, head to feet (Part 14): the one fought, a giant too.
+#[derive(Clone, Copy, Debug)]
+pub struct Framed {
+    /// its feet (Elden Ring) and the top to keep in view (absolute Y: its head bone, a margin over)
+    pub feet: Vec3,
+    pub top: f32,
+    /// a big body (a giant, a dragon), and its stance broken right now (the view goes to its head)
+    pub big: bool,
+    pub open: bool,
+}
+
+static FRAMED: Mutex<Option<Framed>> = Mutex::new(None);
+
+/// Set every tick by the combat code (combat::frame_target).
+pub fn set_framed(f: Option<Framed>) {
+    *FRAMED.lock().unwrap_or_else(|e| e.into_inner()) = f;
+}
+
+/// A big enemy's attack just starting close by (its feet, its top, when last seen): the view backs
+/// off a little and keeps it whole for a moment (Part 14's telegraph).
+static THREAT: Mutex<Option<(Vec3, f32, std::time::Instant)>> = Mutex::new(None);
+
+pub fn set_threat(t: Option<(Vec3, f32)>) {
+    if let Some((feet, top)) = t {
+        *THREAT.lock().unwrap_or_else(|e| e.into_inner()) = Some((feet, top, std::time::Instant::now()));
+    }
 }
 
 /// The enemies around Mario he could be fighting (their chests), set every tick by the combat
@@ -487,6 +524,11 @@ pub fn update(
             still: 0.0,
             scenic: 0.0,
             fov_k: 0.0,
+            tilt: 0.0,
+            vback: 0.0,
+            vsink: 0.0,
+            hidden_for: 0.0,
+            threat: 0.0,
         }
     });
 
@@ -786,7 +828,24 @@ pub fn update(
             if to.length() > 0.5 && off < ASSIST_COS {
                 let want = (-to.z).atan2(-to.x);
                 let pull = (1.0 - gap / ASSIST_FAR).clamp(0.0, 1.0) * ((ASSIST_COS - off) / (ASSIST_COS + 1.0)).clamp(0.0, 1.0);
-                cam.yaw += angle_diff(want, cam.yaw) * (rate(ASSIST_RATE) * pull);
+                cam.yaw += angle_diff(want, cam.yaw) * (rate(ASSIST_RATE * (1.0 + THREAT_ASSIST * cam.threat)) * pull);
+            }
+        }
+    }
+    // a big one's attack starting close by: the view backs off a little to see it whole (eased)
+    let threat = THREAT.lock().unwrap_or_else(|e| e.into_inner()).filter(|(f, _, at)| at.elapsed().as_secs_f32() < THREAT_HOLD && (*f - mario).with_y(0.0).length() < THREAT_FAR);
+    cam.threat += (if threat.is_some() { 1.0 } else { 0.0 } - cam.threat) * if threat.is_some() { rate(4.0) } else { rate(1.0) };
+    // a big body hiding Mario from the lens a moment (the line to his head through it): Lakitu
+    // swings round to his side of it (the one he fights is never faded out: combat.rs)
+    {
+        let bodies = BIG.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let head_now = mario + Vec3::Y * FOCUS_HEIGHT * ks;
+        let hider = bodies.iter().copied().find(|(p, r, h)| occludes(cam.pos, head_now, *p, *r * HIDDEN_SHARE, *h));
+        cam.hidden_for = if hider.is_some() { cam.hidden_for + dt } else { 0.0 };
+        if let Some((p, _, _)) = hider.filter(|_| cam.hidden_for > HIDDEN_AFTER && cam.target_yaw.is_none() && !manual && cam.fp.is_none()) {
+            let out = (mario - p).with_y(0.0);
+            if out.length() > 0.3 {
+                cam.yaw += angle_diff(out.z.atan2(out.x), cam.yaw) * rate(HIDDEN_RATE);
             }
         }
     }
@@ -907,9 +966,11 @@ pub fn update(
     // the fight's framing: the view leans towards the enemy, so Mario and it share the screen
     // (more in the air: the one he juggles is up there)
     // (a group: back off a little for each one past the first, and lean to its middle)
-    let want_crowd = if fighting_now || group.len() >= 3 { (group.len().saturating_sub(1) as f32 * CROWD_BACK).min(CROWD_MAX) * FIT_ZOOM[cam.zoom] * ks } else { 0.0 };
+    // (many: farther and higher, the whole melee in the picture)
+    let many = group.len() >= CROWD_MANY;
+    let want_crowd = if fighting_now || group.len() >= 3 { (group.len().saturating_sub(1) as f32 * CROWD_BACK).min(if many { CROWD_MAX_MANY } else { CROWD_MAX }) * FIT_ZOOM[cam.zoom] * ks } else { 0.0 };
     cam.crowd += (want_crowd - cam.crowd) * if want_crowd > cam.crowd { rate(1.5) } else { rate(0.4) };
-    let (dist, height) = (dist + cam.crowd * (1.0 - 0.5 * enc), height + cam.crowd * 0.35 * (1.0 - 0.5 * enc));
+    let (dist, height) = (dist + cam.crowd * (1.0 - 0.5 * enc), height + cam.crowd * if many { CROWD_RISE_MANY } else { 0.35 } * (1.0 - 0.5 * enc));
     let fight = match (crowd, fight) {
         (Some(c), Some((_, up))) if cam.air < 0.5 => Some((c, up)),
         _ => fight,
@@ -946,6 +1007,9 @@ pub fn update(
     let want_fov = fov_widen(vel.length() / ks, fall, cam.fp.is_some());
     cam.fov_k += (want_fov - cam.fov_k) * if want_fov > cam.fov_k { rate(2.5) } else { rate(1.4) };
     FOV_K.store(cam.fov_k.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    // Part 14: what the vertical framing asked for last frame (back off for what doesn't fit), and a
+    // big one's attack starting (back a little to see it whole)
+    let dist = dist + (cam.vback + THREAT_BACK * ks * cam.threat) * (1.0 - 0.5 * enc);
     let flat = Vec3::new(cam.yaw.cos() * dist, 0.0, cam.yaw.sin() * dist);
     // a slope ahead (in the view direction): uphill it looks up the slope from a little lower,
     // downhill it rises and looks down the way he goes
@@ -958,6 +1022,9 @@ pub fn update(
     cam.look_up += (want_look - cam.look_up) * rate(3.0);
     cam.eye_down += (want_eye - cam.eye_down) * rate(3.0);
     let height = height - cam.eye_down.min(height * 0.7);
+    // (looking up at a tall one: the eye a little lower, a low angle; never under a man's height
+    // over the ground)
+    let height = if cam.vsink > 0.01 { (height - cam.vsink).max(ground + 1.2 - cam.focus.y) } else { height };
     // under a low ceiling: below it, never pressed up against it
     let height = height.min((cam.ceiling_y - CEILING_GAP - cam.focus.y).max(0.25 * ks));
     cam.leash = cam.focus + flat + Vec3::Y * height;
@@ -1069,8 +1136,118 @@ pub fn update(
     let (a, b, c) = (cam.frame.length(), cam.fight_frame.length(), cam.mate_frame.length());
     let frame = if a + b + c > 1e-4 { (cam.frame * a + cam.fight_frame * b + cam.mate_frame * c) / (a + b + c) } else { Vec3::ZERO };
     let fwd = (cam.focus + frame + cam.lead + Vec3::Y * cam.look_up - cam.pos).normalize_or(Vec3::Z);
+    let fov = render.fov;
+    let fwd = vertical_frame(cam, fwd, mario, ks, threat.map(|(f, t, _)| (f, t)), fov, dt);
     write(render, fwd, cam.pos);
 }
+
+/// Part 14: the view's pitch keeps Mario and the enemy he fights whole, head to feet, in the game's
+/// own field of view `fov` (vertical, radians): up at a giant's head, down at one under a ledge.
+/// Mario's own points always first; what can't fit backs the camera off (next frame) and, looking
+/// up at a tall one, sinks the eye a little (a low angle). `fwd` is the view without it.
+fn vertical_frame(cam: &mut Cam, fwd: Vec3, mario: Vec3, ks: f32, threat: Option<(Vec3, f32)>, fov: f32, dt: f32) -> Vec3 {
+    let rate = |r: f32| 1.0 - (-r * dt).exp();
+    let framed = FRAMED.lock().unwrap_or_else(|e| e.into_inner()).filter(|f| (f.feet - mario).with_y(0.0).length() < FRAME_FAR * ks.max(1.0));
+    let head = mario + Vec3::Y * (FOCUS_HEIGHT * ks + 0.3);
+    let me = [elevation(cam.pos, mario + Vec3::Y * 0.1), elevation(cam.pos, head)];
+    let mut others = Vec::new();
+    if let Some(f) = framed {
+        // (up on a colossus its feet are far below: only its head, colossus.rs frames the rest)
+        if COLOSSUS.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+            others.push(elevation(cam.pos, f.feet + Vec3::Y * 0.2));
+        }
+        others.push(elevation(cam.pos, f.feet.with_y(f.top)));
+    }
+    if let Some((feet, top)) = threat {
+        others.push(elevation(cam.pos, feet + Vec3::Y * 0.2));
+        others.push(elevation(cam.pos, feet.with_y(top)));
+    }
+    let p0 = fwd.y.clamp(-1.0, 1.0).asin();
+    let half = fov.clamp(0.6, 1.4) * 0.5 * FRAME_SHARE;
+    let (want_tilt, spread) = if others.is_empty() || cam.fp.is_some() {
+        (0.0, 0.0)
+    } else {
+        // (its stance broken: the view goes to its head, between it and Mario's)
+        let base = match framed {
+            Some(f) if f.open && f.big => elevation(cam.pos, (head + f.feet.with_y(f.top)) * 0.5),
+            _ => p0,
+        };
+        let (p, spread) = fit_pitch(base, &me, &others, half);
+        (p.clamp(PITCH_LOW, PITCH_HIGH) - p0, spread)
+    };
+    cam.tilt += (want_tilt - cam.tilt) * rate(3.0);
+    // (backed off until it all fits a little under the edge: no pumping in and out; slowly back in)
+    let d_now = (cam.focus - cam.pos).length().max(1.0);
+    let want_back = if spread > 0.0 { (cam.vback + d_now * (spread / (2.0 * half * 0.92) - 1.0)).clamp(0.0, FRAME_BACK_MAX * ks) } else { 0.0 };
+    cam.vback += (want_back - cam.vback) * if want_back > cam.vback { rate(1.5) } else { rate(0.5) };
+    let want_sink = framed.filter(|f| f.big).map_or(0.0, |f| ((f.top - head.y) * FRAME_SINK).clamp(0.0, FRAME_SINK_MAX * ks));
+    cam.vsink += (want_sink - cam.vsink) * rate(1.0);
+    let pitch = (p0 + cam.tilt).clamp(PITCH_LOW, PITCH_HIGH);
+    let flat = fwd.with_y(0.0).normalize_or(Vec3::Z);
+    (flat * pitch.cos() + Vec3::Y * pitch.sin()).normalize_or(fwd)
+}
+
+/// How high `p` is seen from the eye `eye` (radians over the level).
+fn elevation(eye: Vec3, p: Vec3) -> f32 {
+    let d = p - eye;
+    d.y.atan2(d.with_y(0.0).length().max(0.3))
+}
+
+/// The pitch (radians) nearest `base` that keeps every elevation in `me` (Mario's, always kept) and
+/// `others` within `half` of it; when they can't all fit, the middle of them all as near as Mario's
+/// own allow. Also how far they spread (radians, 0 if no others).
+fn fit_pitch(base: f32, me: &[f32], others: &[f32], half: f32) -> (f32, f32) {
+    let span = |v: &mut dyn Iterator<Item = f32>| v.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), a| (lo.min(a), hi.max(a)));
+    let (lo, hi) = span(&mut me.iter().chain(others).copied());
+    if !lo.is_finite() {
+        return (base, 0.0);
+    }
+    let spread = hi - lo;
+    if spread <= 2.0 * half {
+        return (base.clamp(hi - half, lo + half), spread);
+    }
+    let (mlo, mhi) = span(&mut me.iter().copied());
+    let mid = (lo + hi) * 0.5;
+    if mlo.is_finite() && mhi - half <= mlo + half {
+        (mid.clamp(mhi - half, mlo + half), spread)
+    } else {
+        (mid, spread)
+    }
+}
+
+/// Whether the line from the eye `from` to `to` goes through an upright body (feet, radius, height;
+/// m) on its way (its last tenth left out: Mario right beside it).
+fn occludes(from: Vec3, to: Vec3, feet: Vec3, r: f32, h: f32) -> bool {
+    (1..9).any(|k| {
+        let p = from.lerp(to, k as f32 / 10.0);
+        p.y > feet.y - 0.3 && p.y < feet.y + h && (p - feet).with_y(0.0).length() < r
+    })
+}
+
+/// The vertical framing: the enemy framed this near (m, flat), its points kept in this share of the
+/// field of view, the pitch's limits (radians), how far back it goes for them at most (m), and the
+/// eye's sink looking up at a tall one (share of how much taller, at most m)
+const FRAME_FAR: f32 = 16.0;
+const FRAME_SHARE: f32 = 0.8;
+const PITCH_LOW: f32 = -0.96;
+const PITCH_HIGH: f32 = 0.87;
+const FRAME_BACK_MAX: f32 = 6.0;
+const FRAME_SINK: f32 = 0.25;
+const FRAME_SINK_MAX: f32 = 1.6;
+/// a big one's attack seen starting this near (m) holds the view this long (s), backs it off this
+/// much (m) and turns the assist this much faster
+const THREAT_FAR: f32 = 16.0;
+const THREAT_HOLD: f32 = 0.8;
+const THREAT_BACK: f32 = 1.5;
+const THREAT_ASSIST: f32 = 0.8;
+/// a big body hiding Mario (its radius' share): after this long (s) Lakitu swings round at this rate
+const HIDDEN_SHARE: f32 = 0.8;
+const HIDDEN_AFTER: f32 = 0.25;
+const HIDDEN_RATE: f32 = 1.5;
+/// this many enemies round him are a melee: back off at most this far (m), rising this share
+const CROWD_MANY: usize = 4;
+const CROWD_MAX_MANY: f32 = 3.4;
+const CROWD_RISE_MANY: f32 = 0.5;
 
 /// The room around Mario: walls looked for this far (m), the ceiling this high above his head;
 /// walls this close on average (the nearest half) are a tight room, this far the open; a ceiling
@@ -1388,6 +1565,52 @@ fn write(render: &mut eldenring::cs::CSPersCam, fwd: Vec3, pos: Vec3) {
     }
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(([right.x, right.y, right.z, up.x, up.y, up.z, fwd.x, fwd.y, fwd.z, pos.x, pos.y, pos.z], std::time::Instant::now()));
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn what_fits_keeps_its_pitch() {
+        let (p, spread) = fit_pitch(0.0, &[-0.2, -0.05], &[0.1], 0.35);
+        assert_eq!(p, 0.0);
+        assert!((spread - 0.3).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_giants_head_tips_the_view_up() {
+        let (p, _) = fit_pitch(0.0, &[-0.1, 0.0], &[0.6], 0.35);
+        assert!((p - 0.25).abs() < 1e-5);
+    }
+
+    #[test]
+    fn one_below_tips_it_down() {
+        let (p, _) = fit_pitch(0.0, &[-0.1, 0.05], &[-0.6], 0.35);
+        assert!((p + 0.25).abs() < 1e-5);
+    }
+
+    #[test]
+    fn too_tall_to_fit_keeps_mario_and_shows_the_most() {
+        // Mario low in the view, the head far up: as high as Mario's feet allow
+        let (p, spread) = fit_pitch(0.0, &[-0.3, -0.1], &[1.2], 0.35);
+        assert!((spread - 1.5).abs() < 1e-5);
+        assert!((p - 0.05).abs() < 1e-5, "{p}");
+    }
+
+    #[test]
+    fn a_body_between_hides_him() {
+        let feet = Vec3::new(0.0, 0.0, 5.0);
+        assert!(occludes(Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 1.0, 10.0), feet, 2.0, 6.0));
+        assert!(!occludes(Vec3::new(5.0, 2.0, 0.0), Vec3::new(5.0, 1.0, 10.0), feet, 2.0, 6.0));
+        // (over its top)
+        assert!(!occludes(Vec3::new(0.0, 9.0, 0.0), Vec3::new(0.0, 8.0, 10.0), feet, 2.0, 6.0));
+    }
+
+    #[test]
+    fn elevation_is_the_angle_over_the_level() {
+        assert!((elevation(Vec3::ZERO, Vec3::new(1.0, 1.0, 0.0)) - std::f32::consts::FRAC_PI_4).abs() < 1e-5);
+    }
 }
 
 #[cfg(test)]

@@ -187,6 +187,11 @@ impl Titan {
     fn head(&self) -> Vec3 {
         self.spots.iter().find(|s| s.part == Part::Head).map_or(self.feet + Vec3::Y * self.height, |s| s.at)
     }
+    /// its head where the camera should see it (lakitu.rs's framing): the Head bone if it's on its
+    /// body, else its capsule's top
+    pub(crate) fn head_seen(&self) -> Vec3 {
+        self.spots.iter().find(|s| s.part == Part::Head && self.in_body(s)).map_or(self.feet + Vec3::Y * self.height, |s| s.at)
+    }
 }
 
 #[derive(Clone, Copy)]

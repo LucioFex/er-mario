@@ -3737,12 +3737,20 @@ fn frame(data: &FD4TaskData) {
             m.moves.foe_ahead = swordplay::foe_gap(m.state.position, m.state.face_angle, &foes, scale());
         }
         coop::set_fighting(focus.is_some());
-        lakitu::set_fight(focus);
+        lakitu::set_fight(focus.map(|(c, up, _)| (c, up)));
         lakitu::set_crowd(combat::crowd(&targets));
+        // (Part 14: the one the view keeps whole, head to feet; a big one's attack starting)
+        {
+            let feet = glam::Vec3::new(here.0, here.1, here.2);
+            lakitu::set_framed(combat::frame_target(feet, &targets, focus.map(|f| f.2)));
+            lakitu::set_threat(combat::threat(feet, &targets));
+        }
         match lakitu::position() {
             Some(cam) => {
                 let feet = to_er(m.origin, m.state.position);
-                combat::fade_occluders(&targets, cam, glam::Vec3::new(feet.0, feet.1 + 0.7, feet.2));
+                // (never the one he fights: the one framed and the one the fight stays with)
+                let keep: Vec<u64> = focus.map(|f| f.2).into_iter().chain(combat::sticky()).collect();
+                combat::fade_occluders(&targets, cam, glam::Vec3::new(feet.0, feet.1 + 0.7, feet.2), &keep);
             }
             None => combat::restore_faded(),
         }
@@ -3787,6 +3795,10 @@ fn frame(data: &FD4TaskData) {
             // the hammer's guard (guard.rs): a blow from the front costs a quarter, the third breaks
             // it, one just after B (the Just Guard) costs nothing; behind him, or a colossus's, goes through
             let by_fresh = guard::fresh(combat::handle_key(&player_ref.chr_ins.last_hit_by));
+            // (the one that just struck him: the fight's framing stays with it a while)
+            if by_fresh {
+                combat::stick(combat::handle_key(&player_ref.chr_ins.last_hit_by));
+            }
             let scale = if m.moves.guarding() && !m.dead && m.combat.lost_share(data.hp, data.max_hp) * scale >= combat::BLOW_MIN {
                 let facing = glam::Vec3::new(-m.state.face_angle.sin(), 0.0, m.state.face_angle.cos());
                 // (only an attack seen guards: a fresh "hit by", or an enemy in one; bleeding, falls, traps pass)
