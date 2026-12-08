@@ -87,11 +87,12 @@ On top of SM64's own moves, Mario gets a hack and slash move set (new libsm64 ac
 | A during an air combo | Enemy step: Mario kicks off the enemy for another jump (3 per air combo) |
 | B between air blows | With an enemy in the air, the air dash comes back after each blow (3 per jump) |
 | D-pad up | Wing cap, on a tap: it comes on as the button is let go (recharges in about 55 s). Held half a second: the [portable cannon](#portable-cannon) |
-| D-pad right | **Mega Mushroom** (see below) |
+| D-pad right | **Mega Mushroom** (see below); with a Star banked, held half a second: [Star Power](#star-power) |
+| D-pad left | **[Cappy](#cappy-d-pad-left)**: the cap throw |
 
 **Weapons (LB).** A tap of LB takes the next weapon: fists, [Star Sword](#star-sword), hammer,
-Chain Chomp, boomerang. Holding LB goes back to the fists. A banner shows the weapon's name for a
-moment.
+Chain Chomp, boomerang. Held, LB is the [guard](#l1-guard-weapon-arts-and-specials) (every weapon's);
+a tap that blocked something doesn't switch. A banner shows the weapon's name for a moment.
 
 **Mixing weapons (swap strikes).** Tap LB in the middle of a string, or right after a blow, and
 Mario switches on the spot, opening with the new weapon's swap strike while the string goes on
@@ -281,7 +282,7 @@ and Mario (or around the camera) turns see-through until it's out of the way.
 
 **Coins as a purse.** The coin counter (kept per character) is now money, and each coin still heals
 a wedge. The big abilities cost coins on top of their waits: **Capture 8**, **Mega Mushroom 8**,
-**Rock Mushroom 5**, **portable cannon 4**, **wing cap 3** (a "NEED COINS" if the purse is short; `src/coins.rs`).
+**portable cannon 4**, **wing cap 3**, **a special 1** (a "NEED COINS" if the purse is short; `src/coins.rs`).
 Like Elden Ring's runes, **half the purse is lost when Mario dies and stays in a bag where he last stood**
 (a fall into the abyss leaves it at the edge; it keeps its place through loads and warps):
 a big spinning coin in a golden glow under a soft golden column of light (seen from far off),
@@ -360,7 +361,6 @@ Timing, gadgets, hook tricks, finishers and power-ups (spec: `docs/superpowers/s
 | forward + Y | **Leap** at the enemy into the weapon's dive | Fists: meteor; hammer: plunge; Chomp: crash; boomerang: fan |
 | B toward another enemy mid-string | **Freeflow** (Arkham) | A leap to it (3-12 m), the string goes on |
 | 12 blows without being hurt | **MAX finisher** | The weapon twinkles, MAX shows (12 s to use it, blinking the last 3; lost if you're hurt); its next finisher: fists phantom flurry + launch, hammer cross-shaped quake, Chomp ring of fire flinging the small ones, boomerang three big ones |
-| D-pad left | **Rock Mushroom** | 12 s as a boulder: down slopes faster, off walls, a slam after a drop; bowls regular enemies over (3 at once: STRIKE!), bounces off bosses; A hops, X rams; hits cost half. 75 s |
 | R3 as a projectile comes | **Parry** (Sekiro / Hollow Knight) | A palm thrust opens a 0.45 s window: an enemy's arrow or spell that reaches Mario (3.8 m) is turned back as a blue-white fireball with a level-3 charge's strength (about 20% on a regular enemy), homing on whoever fired it; a volley is stopped (up to 3 per press) but only one shot goes back. Only shots coming at him, from enemies (not neutral NPCs or the co-op partner); not while swimming, hanging, on a pole or a ladder, or as the Rock. A press that deflects nothing waits 1.6 s, a deflect 1 s. PARRY! (3 style points) |
 | LT held + R3 (on his feet) | **Grab** | The nearest enemy in front within arm's reach (the next one if that can't be taken): a small one is carried like a Bob-omb, B throws it far (it flies like the home run, bowls over whoever it meets and lands alive, hardly hurt: the fun is the throw, not the damage); this is the only way to grab: no blow or dive picks one up; a medium or big one stunned, its stance broken (by the game's poise, a Mikiri, a wall slam: a soft chime tells), by the tail, never ridden then: spin the stick, B lets go and it flies (3-8% when it lands) |
 | RT on a small enemy, then X | **Home run** | Batted away along the camera, bowling over whoever it meets |
@@ -540,12 +540,11 @@ Small enemies only (a medium one only while stunned), never bosses or big bodies
 ### Star Power
 
 Reaching rank **S** earns the fight's **Star** (one a fight, one kept at most: a star by the style
-meter with "LB+RB"; a fight ends after 20 s with no blow dealt or taken). **LB + RB together**
-lets it out for **12 s** (`src/starpower.rs`): rainbow glints round Mario and SM64's power-up music
+meter; a fight ends after 20 s with no blow dealt or taken). **D-pad right held half a second**
+(Part 16: LB + RB is the weapons' specials now) lets it out for **12 s** (`src/starpower.rs`): rainbow glints round Mario and SM64's power-up music
 (soft), his blows worth **×1.2** (bosses ×1.1) and **×1.5** on a stance (bosses ×1.25), and small
 hits shrugged off: their health is still taken as SM64's own blow would take it (and none for a
-second after one), but no knockback, no rank lost, the charge kept. Without a Star, LB and RB
-pressed together are just themselves.
+second after one), but no knockback, no rank lost, the charge kept.
 The weapon in hand gets a trait:
 
 | Weapon | Under Star Power |
@@ -707,7 +706,11 @@ close and risky hits.
 | Fists' new moves | — | Hundred-hand flurry **1%** a jab ×10 + **6%** uppercut; bullet straight (X held) **11%** / full **15%** (it sends a regular enemy flying, it lands alive); heavy hook **12.5%**; meteor punch **7%**; dropkick **8%** (flies off too); WALL! **+30%** of the blow |
 | Hammer, Chomp, boomerang new moves | — | Hammer charge **7%** + slam **16%**; hammer leap (X held) **21%** / full **30%** in its quake; a volley hammer **5%** (three); comet **10%** + ring **5.5%**; Chomp rush **5.5%**, ram (X held) **5.5%** on each in the line, full + **8%** for its last bite; frenzy **1.7%** a bite ×5 + **4.5%**; skim **2.3%** a pass |
 | L2 roll | — | Rolling into one **3.8%** (small ones bowled up, medium ones knocked down), tackle **6.8%** (launches), wall kick strike **9%**; ring-out landing **8-40%** by the drop, a 16 m drop or an abyss finishes a regular enemy |
-| Rock Mushroom | — | **7%** a roll-over (once a second per enemy) + knockdown, slam **12%** |
+| Cappy | — | **2%** a strike (small ones popped up, medium ones staggered); a big one marked: Mario's blows on it **×1.2** for 3 s |
+| RB element strikes | — | Flame Knuckle **10%**, Thunder Rush **10%**, Frost Pillar **12%**, Blood Whirl **7%** a hit, Venom Cyclone **4%** a hit (then each weapon's own tuning below) |
+| Weapon Arts (L1 + X) | — | Volcano Kick **13%** + landing **6%**, Lightning Lance **12%**, Avalanche **13%** ×2, Wrecking Ball **13%** ×2, Twin Fang **7%** ×3 (bosses ×1.3) |
+| Specials (L1 + R1) | — | **3-6%** a pulse (every 0.27 s, by the B level), the last burst **10%** |
+| Part 16 tuning | — | Star Sword ×1.1, hammer ×1.1, Chain Chomp ×1.15, boomerang ×1.25; then **everything ×0.95** (`part16_damage_factor`) |
 | Hook moves | — | Home run **10.5%** (+6% landing, never a kill), bowled **6%**, tether **9%** each, swing kick **13.5%** |
 | Star Power | — | Blows **×1.2** (bosses ×1.1), stance **×1.5** (bosses ×1.25); STAR BLAST **9-21.5%** on everyone within 7 m by the time left (bosses about 1-2.4%) |
 | Portable cannon | — | Its pound **17%** on every enemy within 6 m of where he comes down (bosses about 1.9%); the one right under him takes the ground pound's too |
@@ -721,6 +724,48 @@ close and risky hits.
 risky close ones.) Any one enemy is knocked down at most every 3.5 s, whatever does it.
 
 The ground pound is slow and leaves Mario open, so it's worth the risk.
+
+### Part 16: combat flow
+
+Part 16 (spec `docs/superpowers/specs/2026-12-09-part16-combat-flow-design.md`) comes from the logs:
+the fists and the hook were used most, the hammer, the Rock Mushroom, the rope and the specials
+hardly at all.
+
+**The weapons caught up.** The hammer's hit-stop is half what it was, and it builds **Momentum**: each
+landed blow a stack (3 at most, +10% pace and damage each, lost 1.2 s after the last blow or on a
+hurt); at 3 stacks its blows fling small and medium enemies (pinball flights that bowl over whoever
+they meet). The Star Sword reaches 20% farther, its first two cuts chain a tick sooner, and its
+Ricochet Bolt jumps 16 m (was 10) six times. The Chain Chomp shoves 2.5 times as far and its string's
+end and cyclone fling. Damage: sword ×1.1, hammer ×1.1, Chomp ×1.15, boomerang ×1.25, then
+everything ×0.95.
+
+**L1: guard, Weapon Arts and specials.** L1 raises the guard at once, with any weapon (a blow from
+the front takes a quarter, the third breaks it; the first 5 ticks are a Just Guard). A tap that
+blocked nothing still switches weapon. **L1 + X** is the weapon's **Weapon Art**: fists Volcano
+Kick, sword Lightning Lance (a 9 m thrust), hammer Avalanche (ring and slam), Chain Chomp Wrecking
+Ball, boomerang Twin Fang. **L1 + R1** is the weapon's **special** for one coin (God of War):
+Inferno Nova, Storm Crown, Glacial Quake, Cyclone of Chaos, Toxic Tempest. Mario is untouchable
+while it plays; it pulses round him and ends in a big burst; **mash B** to grow it (5 levels, a
+rising chime, longer and wider). With Star Power on, L1 + R1 is still the STAR BLAST.
+
+**RB in a string** is no fireball but the weapon's **element strike**, once a string: Flame Knuckle,
+Thunder Rush, Frost Pillar, Blood Whirl, Venom Cyclone. RB out of a string is the fireball as ever.
+
+### Cappy (D-pad left)
+
+The Rock Mushroom is gone. D-pad left throws **Cappy**, Mario's cap, with no cooldown and no coins:
+at the enemy ahead within 12 m, otherwise 8 m ahead. It spins there a second (D-pad held: up to 2.5
+s) and comes back. It strikes on its way and while it spins: small enemies pop up for the air
+string, medium ones stagger, a big one is **marked** (Mario's blows on it ×1.2 for 3 s). Spinning,
+it pulls small enemies within 3.5 m toward it. In the air, falling onto it (or A near it) is the
+**cap jump** (once an airtime). Throwing it doesn't stop the string.
+
+### Fixes
+
+- Lifts: an origin shift moved the lift 32 m in a tick and SM64 dragged Mario with it (a lethal fall
+  with full health). Platform moves over 2 m a tick are no longer carried, and the lift's tracking
+  follows the shift.
+- Mario's snoring is 75% quieter.
 
 ### Feel and camera polish
 
@@ -908,15 +953,16 @@ replaces this fork's DLL with the original one.
 | B | | Dash: a quick lunge where the stick points (ahead without it), invulnerable; X at its end: dash strike; A out of it. Mid-string toward another enemy: freeflow. With the [Star Sword](#star-sword) it is the Star Step / Star Trick (parry, Phantom Cut, blink); with the hammer the guard (heavy roll with the stick pushed); with the boomerang the glide in the air; with the Chain Chomp the dash, as the fists' |
 | A just before an enemy's blow | | Mikiri stomp |
 | RB (hold) | | Fireball, charged 1 / 2 / 4 s; held 10 s, a giant one that sweeps enemies along and blows up; held 20 s, the sun, which leaves lava pools. With the hammer the ice rocket punch, the Chain Chomp the dark beam, the boomerang the poison sweep (each with its 10 s giant, see [Elements](#elements)); with the Star Sword its lightning (the skyward strike, the Zeus throw in the air, held 10 s the storm cloud) |
-| D-pad | | Left Rock Mushroom, up Wing cap (a tap; held 0.5 s, the [portable cannon](#portable-cannon)), right Mega Mushroom, down takes the cap off (and interact) |
+| D-pad | | Left [Cappy](#cappy-d-pad-left), up Wing cap (a tap; held 0.5 s, the [portable cannon](#portable-cannon)), right Mega Mushroom (held 0.5 s with a Star: Star Power), down takes the cap off (and interact) |
 | R3 | | Parry; with LT held, the grab |
-| RT | Middle mouse button | The hook (see above), with LT held it pulls the enemy to Mario. Then X on a small one: home run; RT on another: tether. On a medium one: tapped the zip-kick, held the vault. On a big one: the [Attack on Titan hook](#attack-on-titan-hook) (stick orbits, B gas, X strikes, right stick changes the bone, A after a hit re-anchors). Held as it catches a spot high up (or one ahead and above): the rope (stick pumps, A held climbs, B held lowers, RT up lets go with the swing's speed) |
+| RT | Middle mouse button | The hook (see above), with LT held it pulls the enemy to Mario. Then X on a small one: home run; RT on another: tether. On a medium one: tapped the zip-kick, held the vault. On a big one: the [Attack on Titan hook](#attack-on-titan-hook) (stick orbits, B gas, X strikes, right stick changes the bone, A after a hit re-anchors). Held as it catches a spot high up (or one ahead and above): the rope (stick pumps, A held climbs, B held lowers, RT up lets go with the swing's speed; X lets go too). In the open with nothing above, a sky anchor; in the air a tap of RT is enough (then RT again lets go). Let go just past the low point: PERFECT! (×1.25) |
 | LT on the ground | K | The [roll](#l2-parkour-the-roll): L2 again boosts it, A long jump, X tackle, B dash. With A and the stick still: backflip |
-| LB | | Next weapon (fists, Star Sword, hammer, Chain Chomp, boomerang); hold to go back to the fists. Mid-string: a swap strike |
-| LB + RB together | | [Star Power](#star-power) (with a Star earned at rank S); on, again: the STAR BLAST |
+| LB | | Tap: next weapon (fists, Star Sword, hammer, Chain Chomp, boomerang); mid-string: a swap strike. Held: the guard. LB + X: the Weapon Art |
+| LB + RB | | The weapon's special (1 coin; mash B to grow it); with [Star Power](#star-power) on, the STAR BLAST |
+| RB mid-string | | The weapon's element strike (once a string) |
 | LT in the air | K | Ground pound (not when the press goes with RT or R3: the pull, the grab); landing with the stick pushed rolls on, A as it lands springs up (the pound jump). With the Star Sword: the pogo (three a jump) |
 | Right stick | Arrow keys | Lakitu's camera: left / right turn it smoothly round Mario (faster the further you push; the way Elden Ring's own camera turns: its System > Camera "reverse X axis" option flips it, on is SM64's old way), down zooms out, up zooms in (and into the first-person view). In a fight the camera backs off to keep Mario and the enemy in view, more the farther you've zoomed out |
-| D-pad down | E | Interact: talk, pick up, graces, doors (on the pad it also ends the cap, the Rock or the Mega Mushroom). It presses the game's own interact button, Y; if you moved it in the game's controls, set `pad_interact = A` (B, Y, LB, RB, BACK, START) in `er_mario.ini` |
+| D-pad down | E | Interact: talk, pick up, graces, doors (on the pad it also ends the cap or the Mega Mushroom). It presses the game's own interact button, Y; if you moved it in the game's controls, set `pad_interact = A` (B, Y, LB, RB, BACK, START) in `er_mario.ini` |
 | L3 (left stick click) | R | A tap (on release): the [Mario Kart kart](#mario-kart-kart), in and out. Held 1.5 s (a green ring fills over Mario): the whistle for Yoshi. Co-op: held 0.6 s, warp to your partner. With `kart_test = on` or on Yoshi, the whistle as it's pressed |
 | Menu > Inventory > Use | same | Any item used from the inventory (Seamless Co-op's Tiny Great Pot and Effigy of Malenia, too): the game gets its use-item request while the menu is up and a second after it closes. A button still held from confirming in a menu (or ending a talk) doesn't make Mario jump: it's ignored until let go |
 | X / Y / RB / LT / LB on Yoshi | X: , or left mouse; Y: middle mouse; LT: K | Tongue, eggs, Mario's fireball, stomp, burst of speed |
