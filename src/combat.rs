@@ -2003,6 +2003,20 @@ fn reforged() -> bool {
 /// vanilla's, its bosses a seventh more.)
 const REFORGED_TOUGHER: f32 = 0.9;
 
+/// Regular enemies (no boss, no red invader) take this much more of every blow: the fights with
+/// them dragged on and got tense (user, 2026-12-08). Ini `regular_damage_factor`.
+const REGULAR_BONUS: f32 = 1.1;
+/// Bosses by their health pool: one with this much max HP or less takes the full boss share, a
+/// bigger pool a little less (`boss_tier`): the Fire Giant (101k HP in Reforged) went down in ~110
+/// blows, as many as a 3k field boss. Ini `boss_hp_ref`.
+const BOSS_HP_REF: f32 = 12000.0;
+
+/// A boss's share of a blow by its max HP: `(reference / max_hp)^0.15`, never more than the full
+/// share nor less than 70% of it (the Fire Giant x0.73, a 21k boss x0.92).
+pub(crate) fn boss_tier(max_hp: i32, reference: f32) -> f32 {
+    (reference / max_hp.max(1) as f32).powf(0.15).clamp(0.7, 1.0)
+}
+
 /// The share every blow is worth before the boss factor, and the boss factor: vanilla's, times
 /// REFORGED_TOUGHER with Reforged.
 fn damage_factors(reforged: bool) -> (f32, f32) {
@@ -2399,6 +2413,11 @@ fn take_share(handle: &FieldInsHandle, attack: Attack, scale: f32) -> Option<boo
     let regular = pct;
     if boss {
         pct *= config_f32("boss_damage_factor", boss_factor) * attack.boss_bonus();
+        // (the big health pools are the major fights: a little less of them a blow, BOSS_HP_REF)
+        pct *= boss_tier(chr.modules.data.max_hp, config_f32("boss_hp_ref", BOSS_HP_REF));
+    } else if !matches!(chr.chr_type, ChrType::BloodyFingerNpc | ChrType::RecusantNpc) {
+        // (regular enemies a tenth more: fights with them dragged on, REGULAR_BONUS)
+        pct *= config_f32("regular_damage_factor", REGULAR_BONUS);
     }
     // a counter, out of a perfect dodge (dodge.rs): blows up close, not shots from afar
     if crate::dodge::countering() && !attack.ranged() && !attack.status() && attack != Attack::StarBlast {
@@ -3927,6 +3946,16 @@ mod blade_tests {
 
 #[cfg(test)]
 mod tests {
+    use super::boss_tier;
+
+    #[test]
+    fn major_bosses_take_a_little_less() {
+        assert!((boss_tier(101_272, 12000.0) - 0.726).abs() < 0.01);
+        assert!((boss_tier(21_592, 12000.0) - 0.915).abs() < 0.01);
+        assert_eq!(boss_tier(5000, 12000.0), 1.0);
+        assert_eq!(boss_tier(10_000_000, 12000.0), 0.7);
+    }
+
     use super::{bounces_small, Attack, CODES};
 
     /// The user (2026-11-21, back to Reforged 2.3.9.1): balanced as in vanilla, where it was tuned,
