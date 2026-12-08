@@ -708,7 +708,7 @@ close and risky hits.
 | L2 roll | — | Rolling into one **3.8%** (small ones bowled up, medium ones knocked down), tackle **6.8%** (launches), wall kick strike **9%**; ring-out landing **8-40%** by the drop, a 16 m drop or an abyss finishes a regular enemy |
 | Cappy | — | **2%** a strike (small ones popped up, medium ones staggered); a big one marked: Mario's blows on it **×1.2** for 3 s |
 | RB element strikes | — | Flame Knuckle **10%**, Thunder Rush **10%**, Frost Pillar **12%**, Blood Whirl **7%** a hit, Venom Cyclone **4%** a hit (then each weapon's own tuning below) |
-| Weapon Arts (L1 + X) | — | Volcano Kick **13%** + landing **6%**, Lightning Lance **12%**, Avalanche **13%** ×2, Wrecking Ball **13%** ×2, Twin Fang **7%** ×3 (bosses ×1.3) |
+| Weapon Arts (L1 + X or Y) | — | Volcano Kick **13%** + landing **6%**, Lightning Lance **12%**, Avalanche **13%** ×2, Wrecking Ball **13%** ×2, Twin Fang **7%** ×3 (bosses ×1.3) |
 | Specials (L1 + R1) | — | **3-6%** a pulse (every 0.27 s, by the B level), the last burst **10%** |
 | Part 16 tuning | — | Star Sword ×1.1, hammer ×1.1, Chain Chomp ×1.15, boomerang ×1.25; then **everything ×0.95** (`part16_damage_factor`) |
 | Hook moves | — | Home run **10.5%** (+6% landing, never a kill), bowled **6%**, tether **9%** each, swing kick **13.5%** |
@@ -741,7 +741,7 @@ everything ×0.95.
 
 **L1: guard, Weapon Arts and specials.** L1 raises the guard at once, with any weapon (a blow from
 the front takes a quarter, the third breaks it; the first 5 ticks are a Just Guard). A tap that
-blocked nothing still switches weapon. **L1 + X** is the weapon's **Weapon Art**: fists Volcano
+blocked nothing still switches weapon. **L1 + X** (or Y) is the weapon's **Weapon Art**: fists Volcano
 Kick, sword Lightning Lance (a 9 m thrust), hammer Avalanche (ring and slam), Chain Chomp Wrecking
 Ball, boomerang Twin Fang. **L1 + R1** is the weapon's **special** for one coin (God of War):
 Inferno Nova, Storm Crown, Glacial Quake, Cyclone of Chaos, Toxic Tempest. Mario is untouchable
