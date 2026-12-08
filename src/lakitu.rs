@@ -1364,11 +1364,12 @@ static PUNCH: Mutex<Option<(std::time::Instant, f32)>> = Mutex::new(None);
 const PUNCH_IN: f32 = 0.06;
 const PUNCH_OUT: f32 = 0.3;
 
-/// Punches the camera in by `metres` (game thread, impact.rs); a bigger one isn't cut short.
+/// Punches the camera in by `metres` (game thread, impact.rs; below 0 a recoil back, beam.rs); a
+/// bigger one isn't cut short.
 pub fn punch(metres: f32) {
     let mut p = PUNCH.lock().unwrap_or_else(|e| e.into_inner());
-    if p.is_none_or(|(t, m)| punch_now(t, m) < metres * 0.8) {
-        *p = Some((std::time::Instant::now(), metres.min(0.6)));
+    if p.is_none_or(|(t, m)| punch_now(t, m).abs() < metres.abs() * 0.8) {
+        *p = Some((std::time::Instant::now(), metres.clamp(-0.6, 0.6)));
     }
 }
 

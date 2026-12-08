@@ -698,10 +698,11 @@ impl Attack {
             Attack::FrostWave => (10.5, "damage_frost_wave"),
             Attack::Glacier => (90.0, "damage_glacier"),
             Attack::GlacierSpikes => (30.0, "damage_glacier_spikes"),
-            Attack::DarkBeam(0) => (2.5, "damage_dark_beam"),
-            Attack::DarkBeam(1) => (3.2, "damage_dark_beam_charged"),
-            Attack::DarkBeam(2) => (3.8, "damage_dark_beam_charged_2"),
-            Attack::DarkBeam(_) => (4.4, "damage_dark_beam_max"),
+            // (Part 14: x1.35, the red beam felt weak: 2.5 / 3.2 / 3.8 / 4.4 before)
+            Attack::DarkBeam(0) => (3.4, "damage_dark_beam"),
+            Attack::DarkBeam(1) => (4.3, "damage_dark_beam_charged"),
+            Attack::DarkBeam(2) => (5.1, "damage_dark_beam_charged_2"),
+            Attack::DarkBeam(_) => (5.9, "damage_dark_beam_max"),
             Attack::AbyssBeam => (4.7, "damage_abyss_beam"),
             Attack::Spray => (6.0, "damage_poison_spray"),
             // the pair finishers' reactions (Part 3d): a finisher's worth again, spread over its burst

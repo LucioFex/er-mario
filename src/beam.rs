@@ -5,6 +5,9 @@
 //! enemy nearest its way. The 10 s Abyss beam: bigger, three seconds, drawing regular enemies
 //! toward its core, bursting where it ends as it goes out. Each hit seen and heard. In the game's
 //! physics coordinates, as bolt.rs; drawn by elemfx.rs.
+//! Part 14 (it felt weak): it starts with a kick (a shake, the camera recoiling, the pad), each hit
+//! heard is felt in the pad, and as it goes out every enemy it poured into a while bursts in a
+//! Crimson Burst (more damage, a blood burst, a boom, regular ones shoved back).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -46,6 +49,40 @@ const ABYSS_GROW: f32 = 1.6;
 const HIT_HEARD: u32 = 6;
 /// the Abyss beam's charge level
 pub const ABYSS: u8 = 4;
+/// the Crimson Burst as a dark beam goes out: on every enemy it hit this many times or more, worth
+/// `crimson_worth` of the Abyss beam's hit, shoving regular ones back this far (m)
+const CRIMSON_HITS: u32 = 3;
+const CRIMSON_SHOVE: f32 = 0.6;
+
+/// The Crimson Burst's worth (Abyss beam hits) by the beam's level.
+fn crimson_worth(level: u8) -> f32 {
+    1.0 + 0.5 * level.min(3) as f32
+}
+
+/// The enemies a dark beam poured into long enough to burst (their keys).
+fn bursting(count: &HashMap<u64, u32>) -> Vec<u64> {
+    let mut v: Vec<u64> = count.iter().filter(|(_, n)| **n >= CRIMSON_HITS).map(|(k, _)| *k).collect();
+    v.sort_unstable();
+    v
+}
+
+/// Moves a regular enemy `h` (busy with nothing of the mod's) by `by` along the ground, unless a wall
+/// is there (`ray` from its chest).
+fn shove(wcm: &mut WorldChrMan, h: &eldenring::cs::FieldInsHandle, by: Vec3, ray: &impl Fn(Vec3, Vec3) -> Option<Vec3>) {
+    let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h) || crate::stopwatch::frozen(h);
+    if !combat::liftable(h) || busy {
+        return;
+    }
+    let Some(chr) = wcm.chr_ins_by_handle_mut(h) else { return };
+    let ph = &mut chr.modules.physics;
+    let at = Vec3::new(ph.position.0, ph.position.1, ph.position.2);
+    let chest = at + Vec3::Y * 0.8;
+    if ray(chest, chest + by.normalize_or_zero() * (by.length() + 0.4)).is_none() {
+        let to = at + by;
+        ph.position = HavokPosition(to.x, to.y, to.z, 0.0);
+        ph.chr_proxy_pos_update_requested = true;
+    }
+}
 /// (SM64's, soft: a rumble as it pours, the boom as it starts)
 const SOUND_HUM: i32 = 0x5073_4081;
 const SOUND_BOOM: i32 = 0x300C_8081;
@@ -95,6 +132,8 @@ struct Live {
     /// and heard (every HIT_HEARD)
     last: HashMap<u64, u32>,
     heard: HashMap<u64, u32>,
+    /// how many times it's hit each enemy (the Crimson Burst's)
+    count: HashMap<u64, u32>,
 }
 
 /// The beam pouring now, if any.
@@ -145,11 +184,12 @@ impl Beam {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map_or(0.0, |(_, p)| p.clamp(-PITCH_MAX, PITCH_MAX));
-        self.live = Some(Live { level, born: tick, ticks, pitch, yaw: 0.0, from: hand, to: hand + way(f, pitch) * reach(level).0, last: HashMap::new(), heard: HashMap::new() });
-        sound(SOUND_BOOM, if level >= ABYSS { 0.45 } else { 0.25 });
-        if level >= ABYSS {
-            crate::lakitu::shake(0.6);
-        }
+        self.live = Some(Live { level, born: tick, ticks, pitch, yaw: 0.0, from: hand, to: hand + way(f, pitch) * reach(level).0, last: HashMap::new(), heard: HashMap::new(), count: HashMap::new() });
+        sound(SOUND_BOOM, if level >= ABYSS { 0.45 } else { 0.3 });
+        // (a kick as it starts: the camera shakes and recoils, the pad thumps)
+        crate::lakitu::shake(if level >= ABYSS { 0.6 } else { 0.25 + 0.1 * level.min(3) as f32 });
+        crate::lakitu::punch(-0.25);
+        crate::rumble::pulse(0.45, 0.35, 0.3);
         log(format!("beam: {} for {ticks} ticks{}", if level >= ABYSS { "the Abyss beam".to_string() } else { format!("a dark beam, level {level}") }, if pitch != 0.0 { format!(", aimed {pitch:.0} degrees") } else { String::new() }));
     }
 
@@ -162,8 +202,37 @@ impl Beam {
         let mut bursts = Vec::new();
         let over = self.live.as_ref().is_some_and(|b| !casting || tick.wrapping_sub(b.born) >= b.ticks);
         if over {
+            // (a dark beam: the Crimson Burst on those it poured into)
+            if let Some(b) = self.live.take_if(|b| b.level < ABYSS) {
+                let keys = bursting(&b.count);
+                if !keys.is_empty() {
+                    let mid = (b.from + b.to) * 0.5;
+                    let near = combat::nearby(&HavokPosition(mid.x, mid.y, mid.z, 0.0), (b.to - b.from).length() * 0.5 + 4.0, origin);
+                    let hits: Vec<(usize, Attack, bool)> =
+                        near.iter().enumerate().filter(|(_, t)| keys.contains(&t.key()) && t.shootable().is_some()).map(|(i, _)| (i, Attack::AbyssBeam, false)).collect();
+                    if !hits.is_empty() {
+                        combat.deal_scaled(player, &near, &hits, tick, crimson_worth(b.level));
+                        let wcm = if crate::coop::guest() { None } else { unsafe { WorldChrMan::instance_mut() }.ok() };
+                        let mut wcm = wcm;
+                        for (i, ..) in &hits {
+                            let t = &near[*i];
+                            let at = t.feet() + Vec3::Y * (t.height * crate::scale() * 0.5).clamp(0.4, 1.4);
+                            bursts.push((at, 2));
+                            crate::impact::element_spark(at, [0.85, 0.08, 0.18], 1.6);
+                            if let (Some(w), Some(h)) = (wcm.as_deref_mut(), t.shootable()) {
+                                shove(w, h, (at - b.from).with_y(0.0).normalize_or_zero() * CRIMSON_SHOVE, ray);
+                            }
+                        }
+                        sound(SOUND_BOOM, 0.4);
+                        crate::sfx::play(crate::sfx::Sfx::BeamHit, 0.5);
+                        crate::lakitu::shake(0.35);
+                        crate::rumble::pulse(0.6, 0.5, 0.3);
+                        log(format!("beam: Crimson Burst on {} (level {})", hits.len(), b.level));
+                    }
+                }
+            }
             // (the Abyss beam bursts where it ends as it goes out)
-            if let Some(b) = self.live.take().filter(|b| b.level >= ABYSS) {
+            if let Some(b) = self.live.take() {
                 let near = combat::nearby(&HavokPosition(b.to.x, b.to.y, b.to.z, 0.0), BURST + 3.0, origin);
                 let hits: Vec<(usize, Attack, bool)> = near
                     .iter()
@@ -236,9 +305,11 @@ impl Beam {
                         heard = true;
                     }
                     b.last.insert(key, tick);
+                    *b.count.entry(key).or_default() += 1;
                 }
                 if heard {
-                    crate::sfx::play(crate::sfx::Sfx::BeamHit, if b.level >= ABYSS { 0.5 } else { 0.35 });
+                    crate::sfx::play(crate::sfx::Sfx::BeamHit, if b.level >= ABYSS { 0.5 } else { 0.4 });
+                    crate::rumble::pulse(0.15, 0.3, 0.08);
                 }
                 // the dark beam pushes regular enemies back a little (the Abyss beam draws them in)
                 let shove = push(dir, b.level >= ABYSS) * HIT_EVERY as f32;
@@ -309,6 +380,15 @@ impl Beam {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crimson_burst_takes_those_it_poured_into() {
+        let count: HashMap<u64, u32> = [(1, 2), (2, 3), (3, 9)].into_iter().collect();
+        assert_eq!(bursting(&count), vec![2, 3]);
+        assert_eq!(crimson_worth(0), 1.0);
+        assert_eq!(crimson_worth(3), 2.5);
+        assert_eq!(crimson_worth(9), 2.5);
+    }
 
     #[test]
     fn whoever_stands_in_the_beam_is_in_it() {
