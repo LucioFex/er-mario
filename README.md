@@ -701,7 +701,7 @@ close and risky hits.
 | Stomp | 50% of enemy HP | **12%**; bouncing on the same enemy without landing halves it each time (100%, 50%, 25%... down to 10%) |
 | Ground pound | 67%, no boss bonus | **21%**, boss bonus **×1.3**, shockwave hits enemies around |
 | Fireball | — | **9-25%** by charge; the giant one burns **6%** every quarter second while it carries or clings, and its explosion does **64%** to everyone within 5 m; the sun's explosion does **60%** within 9 m and its lava pools **4%** every half second (on bosses about 9% and 0.4%, as measured) |
-| The elements' RB moves | — | Ice rocket punch **10-27%** by charge (+ WALL!; charged 2 s and up it sends a regular enemy flying, bowling over others; it lands alive), ice dive **12%** + frost wave **6%**, Glacier fist **51%** on each it passes (regular enemies are blown away) + spikes **17%**; dark beam **1.4-2.5%** every tenth of a second by charge (**9-45%** in all), Abyss beam **2.7%** every tenth (about **80%** in all) and its burst **16%** within 4 m; poison sweep **3.4%** and its carpet **1.3%** every half second (+ poison). Every charge of these is worth a fifth more than the fireball of the same charge at least |
+| The elements' RB moves | — | Ice rocket punch **10-27%** by charge (+ WALL!; charged 2 s and up it sends a regular enemy flying, bowling over others; it lands alive), ice dive **12%** + frost wave **6%**, Glacier fist **51%** on each it passes (regular enemies are blown away) + spikes **17%**; dark beam **1.9-3.4%** every tenth of a second by charge (**12-61%** in all) and its Crimson Burst **2.7-6.7%** on each it poured into, Abyss beam **2.7%** every tenth (about **80%** in all) and its burst **16%** within 4 m; poison sweep **3.4%** and its carpet **1.3%** every half second (+ poison). Every charge of these is worth a fifth more than the fireball of the same charge at least |
 | Pair finishers | — | Steam **4.5%** round him, plasma **8%** within 4 m, boiling **7%**, ignition **8%** once on each in the carpets, shatter **5.5%** (+ stance), crimson spikes **9%**, toxic hail **2.3%** ×5, blood bolts **4.5%** each, corrosive arc **5.5%** each, rot **1.1%** ×8; criticals **×1.6** |
 | Elements | — | x0.8 to x1.25 by the enemy's resistance; frostbite **9%** and +20% for 10 s, blood loss **12%**, poison **1%** a second for 20 s (bosses: their share, a little more for the statuses, and much tougher to each after it went off) |
 | Elden Ring hits on Mario | 1 or 2 full wedges | **a quarter of a wedge** or half of one: Mario has **40% more health** and takes **30% less damage** (`src/tough.rs`: every loss of health, from any source, is cut to half; the meter keeps its eight wedges, each worth more). A lethal fall still kills. Luigi in co-op too |
@@ -745,6 +745,30 @@ The ground pound is slow and leaves Mario open, so it's worth the risk.
 - **Camera.** Speed widens the view a little (long jumps, the dash, flights, long falls); standing
   still in the open with nobody about, Lakitu drifts back and up to show the landscape; along a
   dungeon's corridor he swings behind Mario twice as eagerly (indoors elsewhere he stays calm).
+
+### Big fights and crowds
+
+- **Giants head to feet.** Lakitu tilts the view up to a giant's head (its real Head bone, not
+  its capsule) and down to an enemy below a ledge, keeping Mario and the one he fights whole in
+  the game's own field of view; what can't fit backs the camera off and, under a tall one, lowers
+  the eye into a low-angle shot.
+- **No more fighting thin air.** The enemy Mario fights is never faded out any more (a giant used
+  to stay see-through for the whole fight); a big body hiding Mario makes Lakitu swing round to
+  his side of it instead, and only other enemies in the way fade, never below 40%.
+- **Soft lock.** The enemy Mario last struck, or that last struck him, stays framed for two
+  seconds: another has to be clearly nearer or more ahead to take the camera.
+- **See the blow coming.** A big enemy starting an attack close by makes the camera back off a
+  little and show it whole for a moment, turning toward it faster if it's off to the side.
+- **Head Bonk.** Break a giant's stance and any blow at its head is a critical (HEAD BONK!).
+- **Crowds.** A blow through a crowd is felt (sound, rumble, shake, hit-stop) on the first two it
+  strikes, the rest only spark; enemies the mod's moves pushed into or onto each other are eased
+  apart; melees of four or more are framed farther and higher.
+- **Damage.** Regular enemies take a tenth more of every blow; bosses with big health pools (the
+  major fights) a little less, at most 30% less (the Fire Giant), nothing less at 12 000 HP or
+  under (`regular_damage_factor`, `boss_hp_ref` in er_mario.ini).
+- **The Chain Chomp's red beam** hits harder, kicks as it starts (shake, recoil, rumble) and ends
+  in a Crimson Burst on everyone it poured into.
+- **Kart camera.** C-down goes two steps farther out in the kart (13 m and 17 m back).
 
 ### Fixes and quality of life
 
