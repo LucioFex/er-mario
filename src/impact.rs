@@ -153,9 +153,10 @@ fn feel(attack: Attack) -> Option<(u32, f32, bool)> {
         Attack::Storm => Some((1, 0.8, false)),
         Attack::StormEnd => Some((8, 1.8, true)),
         // the sword: a short crisp hold on each cut (its pace is quick), its finishers a heavier one
-        // (the string's hold climbs with it: 2 / 3 / 3 / 6, the cut pose held through it)
+        // (the string's hold: 2 / 2 / 2 / 6, the cut pose held through it; Part 16: the middle cuts
+        // no longer climb to 3, for a string that flows)
         Attack::SwordSlash(0) | Attack::SwordWhirl | Attack::SwordSpinJump | Attack::SwordSpin | Attack::SwordHurricane | Attack::SwordCross | Attack::SwordRave(0..=2) => Some((2, 1.0, false)),
-        Attack::SwordSlash(1 | 2) => Some((3, 1.1, false)),
+        Attack::SwordSlash(1 | 2) => Some((2, 1.1, false)),
         Attack::SwordStab | Attack::SwordFlurry | Attack::SwordBeam => Some((1, 0.7, false)),
         Attack::SwordWave | Attack::SwordWaveJust | Attack::SwordPogo | Attack::SwordDraw | Attack::SwordThrust | Attack::SwordRise | Attack::SwordBreaker => Some((3, 1.2, false)),
         Attack::SwordSlash(_) => Some((6, 1.5, true)),
@@ -907,16 +908,6 @@ pub fn boing(top: Vec3) {
     puffs(top, 2, 0.2);
 }
 
-/// The Rock Mushroom on (`on`) or off: a burst of dust and pebbles, a stone-grey ring, stars.
-pub fn rock(feet: Vec3, on: bool) {
-    let grey = [0.7, 0.66, 0.6, 1.0];
-    ring(feet + Vec3::Y * 0.1, if on { 2.2 } else { 1.6 }, 0.35, grey);
-    ring(feet + Vec3::Y * 0.7, 1.2, 0.25, if on { GOLD } else { WHITE });
-    puffs(feet + Vec3::Y * 0.4, if on { 8 } else { 6 }, 0.7);
-    burst(feet + Vec3::Y * 0.9, if on { 5 } else { 3 }, Bit::Star);
-    crate::lakitu::shake(if on { 0.5 } else { 0.3 });
-}
-
 /// A MAX finisher goes off: a golden flash, a burst, rings.
 pub fn max_burst(at: Vec3) {
     flash([1.0, 0.75, 0.25], 0.32, 0.4);
@@ -1498,12 +1489,12 @@ pub fn air_clack(at: Vec3) {
 mod tests {
     use super::*;
 
-    /// The string's hit-stop rises with the blows: 2 / 3 / 3 / 6 ticks (the chop heavy), and the
+    /// The string's hit-stop: 2 / 2 / 2 / 6 ticks (the chop heavy), and the
     /// first light cuts stay light for the sound (weight by stop, see `hit`).
     #[test]
     fn the_strings_hit_stop_climbs() {
         let stops: Vec<u32> = (0..4).map(|i| feel(Attack::SwordSlash(i)).unwrap().0).collect();
-        assert_eq!(stops, [2, 3, 3, 6]);
+        assert_eq!(stops, [2, 2, 2, 6]);
         assert!(feel(Attack::SwordSlash(3)).unwrap().2, "the chop shakes the camera");
         assert!(!feel(Attack::SwordSlash(1)).unwrap().2);
     }

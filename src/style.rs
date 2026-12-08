@@ -236,6 +236,11 @@ fn rank_of(points: f32) -> Option<usize> {
     RANKS.iter().rposition(|&(n, ..)| points >= n)
 }
 
+/// A soft red coin chime, `note` notes up (the hammer's momentum, the Special's levels: Part 16).
+pub fn chime(note: u8) {
+    sounds(vec![(SOUND_RED_COIN + ((note.min(7) as i32) << 16), CHIME_VOLUME * 0.8)]);
+}
+
 fn sounds(list: Vec<(i32, f32)>) {
     worker::call("style", move |_| {
         for (s, v) in list {

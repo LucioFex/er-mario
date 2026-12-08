@@ -15,6 +15,7 @@ mod hook;
 mod parry;
 mod ride;
 mod caps;
+mod cappy;
 mod charge;
 mod cannon;
 mod carpet;
@@ -63,6 +64,7 @@ mod kartengine;
 mod kartplay;
 mod kartproto;
 mod karting;
+mod momentum;
 mod moving;
 mod noise;
 mod odm;
@@ -98,7 +100,6 @@ mod weaponplay;
 mod stats;
 mod timing;
 mod traps;
-mod rock;
 mod roll;
 mod rangmoves;
 mod reaction;
@@ -1025,7 +1026,7 @@ fn out_of_health(id: i32, action: u32) {
     const ACT_FLAG_SWIMMING: u32 = 0x2000;
     const ACT_STANDING_DEATH: u32 = 0x0002_1311;
     // (yoshi::active() is Torrent being Yoshi at all: on him is `ridden`)
-    let on_foot = !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && yoshi::ridden().is_none() && !mega::active() && !rock::active() && !bossride::active() && !karting::holds();
+    let on_foot = !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && yoshi::ridden().is_none() && !mega::active() && !bossride::active() && !karting::holds();
     if !on_foot || !revive::go_down() {
         set_player_hp(0);
         return;
@@ -2659,7 +2660,7 @@ fn frame(data: &FD4TaskData) {
                 }
             }
             let id = m.id;
-            rock::clear(id);
+            cappy::clear();
             // (nothing of his left behind: flights, a ride, the star music)
             roll::clear();
             hitfreeze::clear();
@@ -3149,8 +3150,6 @@ fn frame(data: &FD4TaskData) {
             coop::POWER_YOSHI
         } else if mega::active() {
             coop::POWER_MEGA
-        } else if rock::active() {
-            coop::POWER_ROCK
         } else {
             match caps::active() {
                 Some(caps::WING) => coop::POWER_WING,
@@ -3305,7 +3304,7 @@ fn frame(data: &FD4TaskData) {
         karting::clear();
         timing::clear();
         m.traps.clear();
-        rock::clear(m.id);
+        cappy::clear();
         bat::clear();
         maxfin::clear();
         reaction::clear();
@@ -3331,7 +3330,7 @@ fn frame(data: &FD4TaskData) {
         log(format!("respawned: recreating Mario (memory: {})", perf::memory()));
         m.moving.clear(&mut m.havok);
         let id = m.id;
-        rock::clear(id);
+        cappy::clear();
         roll::clear();
         hitfreeze::clear();
         rumble::stop();
@@ -3378,6 +3377,7 @@ fn frame(data: &FD4TaskData) {
             m.fire.shift_embers(glam::Vec3::from(d));
             reaction::shift(glam::Vec3::from(d));
             colossus::shift(glam::Vec3::from(d));
+            cappy::shift(glam::Vec3::from(d));
             odm::shift(glam::Vec3::from(d));
             cannon::shift(glam::Vec3::from(d));
             karting::shift(glam::Vec3::from(d));
@@ -3426,6 +3426,9 @@ fn frame(data: &FD4TaskData) {
     let dt = style::mario_dt(data.delta_time.time);
     // (Mega Mario is a titan: all of him runs slower, his walk, his blows, his jumps)
     let titan = if mega::active() { mega::TIME } else { 1.0 };
+    // (the hammer's blows play quicker, the more so with its momentum: momentum.rs)
+    let hammer_move = weapons::current() == weapons::HAMMER && (moves::hammer_action(m.state.action) || script::is_script(m.state.action));
+    let titan = titan * momentum::pace(hammer_move);
     m.acc += if paused { 0.0 } else { dt.min(0.25) * titan };
     let ticks_before = SM64_TICKS.load(Ordering::Relaxed);
     while m.acc >= 1.0 / 30.0 {
@@ -3846,6 +3849,7 @@ fn frame(data: &FD4TaskData) {
             let was_damaged = damaged.is_some();
             if was_damaged {
                 shove::hurt();
+                momentum::lose();
             }
             let from_held = was_damaged && (carry::harmless(here) || swing::harmless(here));
             // the game's own lava damage: Mario already pays for lava with SM64's lava boost
@@ -4099,7 +4103,7 @@ fn frame(data: &FD4TaskData) {
                 starpower::blasted(me + glam::Vec3::Y * 0.9, worth, hits.len());
             }
         }
-        if let Some(w) = m.moves.switch_weapon(l_hammer, hands_free && !big && !rock::active() && !bossride::active() && !colossus::active() && !odm::active() && !cannon::holds() && !m.dead && !m.fire.throwing(m.ticks), m.state.action, m.ticks) {
+        if let Some(w) = m.moves.switch_weapon(l_hammer, hands_free && !big && !bossride::active() && !colossus::active() && !odm::active() && !cannon::holds() && !m.dead && !m.fire.throwing(m.ticks), m.state.action, m.ticks) {
             hammer::set_out(w == weapons::HAMMER);
             chomp::set_out(w == weapons::CHOMP);
             sword::set_out(w == weapons::SWORD);
@@ -4124,12 +4128,9 @@ fn frame(data: &FD4TaskData) {
         };
         // (up on a captured enemy, X, Y and B are its attacks and its charge)
         let ride_keys = [x_move, y_move, b_dash];
-        if rock::active() || bossride::active() {
+        if bossride::active() {
             (x_move, y_move, b_dash, b_fire) = (false, false, false, false);
-            if rock::active() {
-                b_hook = false;
-            }
-            if bossride::active() {
+            {
                 inputs.button_a = 0;
                 inputs.button_b = 0;
             }
@@ -4148,7 +4149,7 @@ fn frame(data: &FD4TaskData) {
             let feet = to_er(m.origin, m.state.position);
             let me = colossus::Mario { feet: glam::Vec3::new(feet.0, feet.1, feet.2), action: m.state.action, dead: m.dead, paused: fire_ok && !fire_allowed };
             let input = colossus::Input { a: inputs.button_a != 0, b: b_dash, x: x_move, rt: b_hook, lt: inputs.button_z != 0, steer };
-            let allowed = !m.dead && !big && !rock::active() && !bossride::active() && !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && !carry::holding() && !swing::holding();
+            let allowed = !m.dead && !big && !bossride::active() && !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && !carry::holding() && !swing::holding();
             let havok = unsafe { eldenring::cs::CSHavokMan::instance() }.ok();
             let _perf8 = perf::span(perf::COLOSSUS);
             let ray = |from: glam::Vec3, to: glam::Vec3| {
@@ -4466,7 +4467,7 @@ fn frame(data: &FD4TaskData) {
         // (the roll's hits: off a big body, the wall strike's pop-up)
         let request = roll::take_request().or(moved);
         // the boulder off something big
-        let request = request.or_else(|| rock::take_bounce(m.state.velocity).map(moves::Request::Velocity));
+        let request = request.or_else(|| cappy::take_request());
         // off the spring: up, higher than any jump
         let request = request.or_else(|| {
             let up = m.traps.take_bounce()?;
@@ -4551,7 +4552,7 @@ fn frame(data: &FD4TaskData) {
                 const ACT_FLAG_HANGING: u32 = 0x0020_0000;
                 let a = m.state.action;
                 let free = a & (ACT_FLAG_SWIMMING | ACT_FLAG_ON_POLE | ACT_FLAG_HANGING) == 0 && a != moves::ACT_ER_ZIP && a != ACT_ER_LADDER;
-                let calm = free && !m.dead && !mega::active() && !rock::active() && caps::active() != Some(caps::METAL) && !RIDING.load(Ordering::Relaxed);
+                let calm = free && !m.dead && !mega::active() && caps::active() != Some(caps::METAL) && !RIDING.load(Ordering::Relaxed);
                 let calm = calm && !carry::holding() && !swing::holding() && !FOLLOWING.load(Ordering::Relaxed);
                 let p = player_ref.chr_ins.modules.physics.position;
                 calm && blown::roll(w, &player_ref.chr_ins, glam::Vec3::new(p.0, p.1, p.2))
@@ -4568,8 +4569,6 @@ fn frame(data: &FD4TaskData) {
             style::hurt();
             m.fire.douse(&m.state, m.origin, m.ticks);
         }
-        // (the boulder: hits cost half, no knockback)
-        let rocking = rock::active();
         // (L2 held: the grab and the hook's pull)
         let l2_held = inputs.button_z != 0;
         // (in the air L2 is SM64's ground pound: not for a press that the hook or R3 went with,
@@ -4616,7 +4615,7 @@ fn frame(data: &FD4TaskData) {
                 && !FOLLOWING.load(Ordering::Relaxed)
                 && yoshi::ridden().is_none()
                 && !mega::active()
-                && !rock::active()
+               
                 && !bossride::active()
                 && !karting::holds()
                 && !colossus::active()
@@ -4652,7 +4651,6 @@ fn frame(data: &FD4TaskData) {
         let released = grab::just_released();
         let direct = match hurt {
             Some(combat::Hurt::Hit(w)) if still_flying || released || bled => Some(w as i32 * 0x100),
-            Some(combat::Hurt::Hit(w)) if rocking => Some(w as i32 * 0x80),
             // (Star Power's small hit: SM64's three quarters of a wedge a point, half again with no
             // cap on, fake_interaction.c; none while guarded)
             Some(combat::Hurt::Hit(w)) if shrug => Some(if shrug_costs { (if cap_on { w } else { w + (w + 1) / 2 }) as i32 * 3 * 0x40 } else { 0 }),
@@ -4761,7 +4759,7 @@ fn frame(data: &FD4TaskData) {
         // (the Star Sword's ground blows are fought on the feet: one step a blow, the legs' IK,
         // footwork.rs; not on Torrent, in the kart, as Mega, in the air)
         let foot_plan = script_frame.filter(|f| f.c.end == 0).and_then(|f| {
-            let walking = !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && yoshi::ridden().is_none() && !mega::active() && !rock::active() && !bossride::active() && !karting::holds();
+            let walking = !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && yoshi::ridden().is_none() && !mega::active() && !bossride::active() && !karting::holds();
             if weapon_on != weapons::SWORD || !walking || m.state.action & 0x800 != 0 || !script::footwork_move(f.id) {
                 return None;
             }
@@ -4852,7 +4850,7 @@ fn frame(data: &FD4TaskData) {
                 // (let go by an enemy: thrown off it already, the same)
                 // (the boulder: half of it, and it rolls on)
                 // (Star Power's small hit: the health, no knockback)
-                Some(combat::Hurt::Hit(_)) if still_flying || released || bled || rocking || shrug || kart_soaked => unsafe {
+                Some(combat::Hurt::Hit(_)) if still_flying || released || bled || shrug || kart_soaked => unsafe {
                     sm64::sm64_set_mario_health(id, direct.unwrap_or(health_before) as u16)
                 },
                 Some(combat::Hurt::Hit(wedges)) => unsafe {
@@ -5327,7 +5325,7 @@ fn frame(data: &FD4TaskData) {
                         // cutscene action, rolling as the Rock: the palm thrust would cut those short)
                         let a = state.action;
                         let busy = a & (0x2000 | 0x0020_0000 | 0x0010_0000 | 0x0001_0000) != 0 || a & 0x1C0 == 0x100 || a == moves::ACT_ER_ZIP || a == ACT_ER_LADDER;
-                        let free = fire_allowed && !m.dead && a & 0x0002_0000 == 0 && !busy && !mega::active() && !rock::active() && !bossride::active() && !colossus::active() && !odm::active() && !swing::holding() && !carry::holding();
+                        let free = fire_allowed && !m.dead && a & 0x0002_0000 == 0 && !busy && !mega::active() && !bossride::active() && !colossus::active() && !odm::active() && !swing::holding() && !carry::holding();
                         // (the grab is on his feet: SM64's pick-up actions are ground ones)
                         if r3_press && l2_held && free && a & 0x800 == 0 {
                             let face = glam::Vec3::new(-state.face_angle.sin(), 0.0, state.face_angle.cos());
@@ -5458,7 +5456,6 @@ fn frame(data: &FD4TaskData) {
                     drop(_perf15);
                     if let Some(p) = parts.as_mut() {
                         m.traps.pose(p, feet);
-                        rock::pose(p, feet, state.face_angle);
                     }
                     // the hook: out of the same hand
                     let _perf16 = perf::span(perf::WEAPONS);
@@ -5470,16 +5467,17 @@ fn frame(data: &FD4TaskData) {
                 static DOWN_WAS: AtomicBool = AtomicBool::new(false);
                 let power_off = dpad[1] && !DOWN_WAS.swap(dpad[1], Ordering::Relaxed) && !MENU_OPEN.load(Ordering::Relaxed);
                 DOWN_WAS.store(dpad[1], Ordering::Relaxed);
-                // D-pad left: the Rock Mushroom (the Metal Cap's old place: caps.rs gets no left)
+                // D-pad left: Cappy (Part 16, cappy.rs; the Rock Mushroom's old place)
                 {
                     let feet = to_er(m.origin, state.position);
                     let free = gameplay && !MENU_OPEN.load(Ordering::Relaxed) && !lakitu::first_person() && !m.dead;
-                    let can_stay = !m.dead && !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && !mega::active() && !carry::holding() && !swing::holding();
-                    let can_start = free && can_stay && !mega::changing() && caps::active().is_none() && state.health >= 0x100 && !cannon::holds();
-                    rock::tick(dpad[2], power_off, can_start, can_stay, id, state.action, glam::Vec3::new(feet.0, feet.1, feet.2));
+                    let allowed = free && !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && !mega::active() && !carry::holding() && !swing::holding() && !cannon::holds() && !karting::holds() && !bossride::active();
+                    let facing = glam::Vec3::new(-state.face_angle.sin(), 0.0, state.face_angle.cos());
+                    let i = cappy::In { held: dpad[2], allowed, a_pressed: inputs.button_a != 0, feet: glam::Vec3::new(feet.0, feet.1, feet.2), facing, air: state.action & 0x800 != 0, vel: state.velocity, origin: m.origin, tick: m.ticks };
+                    cappy::tick(&i, &mut m.combat, &player_ref.chr_ins);
                 }
                 let dpad = [dpad[0], dpad[1], false, dpad[3]];
-                if let Some(cap) = caps::tick(id, state.flags, dpad, gameplay && !MENU_OPEN.load(Ordering::Relaxed) && !rock::active(), boss) {
+                if let Some(cap) = caps::tick(id, state.flags, dpad, gameplay && !MENU_OPEN.load(Ordering::Relaxed), boss) {
                     let p = to_er(m.origin, state.position);
                     impact::cap_change(glam::Vec3::new(p.0, p.1, p.2), cap);
                 }
@@ -5490,7 +5488,7 @@ fn frame(data: &FD4TaskData) {
                     let can_stay = !m.dead && !RIDING.load(Ordering::Relaxed);
                     let can_start = can_stay && gameplay && !MENU_OPEN.load(Ordering::Relaxed) && !lakitu::first_person();
                     const GROUNDED: u32 = 0x200 | 0x400;
-                    let can_start = can_start && state.action & 0x800 == 0 && state.action & GROUNDED != 0 && caps::active().is_none() && !rock::active() && !carry::holding() && !swing::holding() && !cannon::holds();
+                    let can_start = can_start && state.action & 0x800 == 0 && state.action & GROUNDED != 0 && caps::active().is_none() && !carry::holding() && !swing::holding() && !cannon::holds();
                     let havok = unsafe { eldenring::cs::CSHavokMan::instance() }.ok();
                     let ray = |from: glam::Vec3, to: glam::Vec3| {
                         let d = to - from;

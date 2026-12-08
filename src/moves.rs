@@ -79,13 +79,14 @@ const ACT_ER_LEAP: u32 = 0x0080_0897;
 /// act_er_rise)
 pub const ACT_ER_RISE: u32 = 0x0080_089D;
 /// the combos' moves
-const COMBO_ACTIONS: [u32; 27] = [
+const COMBO_ACTIONS: [u32; 26] = [
     ACT_ER_UPPERCUT, ACT_ER_METEOR, ACT_ER_HAMMER_AIR, ACT_ER_HAMMER, ACT_ER_HAMMER_SLAM, ACT_ER_HAMMER_FLURRY, ACT_ER_HAMMER_GOLF,
     ACT_ER_FIRE_PALM, ACT_ER_METEOR_LAND, ACT_ER_CHAIN, ACT_ER_SHELL, ACT_ER_AIR_COMBO, ACT_ER_HAMMER_LAUNCH, ACT_ER_THROW, ACT_ER_CHOMP,
-    ACT_ER_CHOMP_SPIN, ACT_ER_AIR_THROW, ACT_ER_CHOMP_AIR, ACT_ER_MIKIRI, ACT_ER_BONK, crate::rock::ACT_ER_ROCK, ACT_ER_HOME_RUN,
+    ACT_ER_CHOMP_SPIN, ACT_ER_AIR_THROW, ACT_ER_CHOMP_AIR, ACT_ER_MIKIRI, ACT_ER_BONK, ACT_ER_HOME_RUN,
     ACT_ER_SWING_KICK, ACT_ER_LEAP, ACT_ER_RISE, crate::roll::ACT_ER_ROLL, crate::roll::ACT_ER_WALL_STRIKE,
 ];
-/// L1 held this long (ticks): back to the fists
+/// L1 held this long (ticks): no weapon switch on letting it go (Part 16: the guard is what holding
+/// means now; it was back to the fists)
 const L1_HOLD: u32 = 12;
 /// a switch this soon (ticks) after a blow is a swap strike; at most one this often; in the air at
 /// most this many a jump (more with an enemy up there)
@@ -100,6 +101,11 @@ const STRING_OVER: u32 = 30;
 /// the weapons' own moves: in the middle of one, L1 switches with a swap strike, or waits for it to
 /// end (the move would go on with the wrong weapon in hand); the air string isn't one: it goes on
 /// with whatever is in hand (er_moves.c er_air_attack)
+/// One of the hammer's own actions (er_moves.c): its blows play at the momentum's pace (lib.rs).
+pub fn hammer_action(action: u32) -> bool {
+    matches!(action, ACT_ER_HAMMER | ACT_ER_HAMMER_SLAM | ACT_ER_HAMMER_FLURRY | ACT_ER_HAMMER_GOLF | ACT_ER_HAMMER_LAUNCH | ACT_ER_HAMMER_AIR)
+}
+
 const WEAPON_ACTIONS: [u32; 11] = [
     ACT_ER_HAMMER, ACT_ER_HAMMER_SLAM, ACT_ER_HAMMER_FLURRY, ACT_ER_HAMMER_GOLF, ACT_ER_HAMMER_LAUNCH, ACT_ER_HAMMER_AIR, ACT_ER_THROW, ACT_ER_AIR_THROW,
     ACT_ER_CHOMP, ACT_ER_CHOMP_SPIN, ACT_ER_CHOMP_AIR,
@@ -324,8 +330,6 @@ pub enum Request {
     /// on: no flying off; neither cuts its rise short when A isn't held) this fast up and forward
     /// (SM64 units per tick), facing `yaw` (SM64's radians)
     Leap { up: f32, forward: f32, yaw: f32, flip: bool },
-    /// a new velocity, the action kept (the boulder off a big body, rock.rs)
-    Velocity([f32; 3]),
     /// the freeflow: a leap to (x, y, z) (SM64 units), just off another enemy's body, popping up in
     /// front of it (er_moves.c's zip, as the hook's)
     Flow([f32; 3]),
@@ -357,7 +361,6 @@ impl Request {
                     sm64::sm64_set_mario_action(id, ACT_DOUBLE_JUMP);
                     sm64::sm64_set_mario_velocity(id, v[0], v[1], v[2]);
                 }
-                Request::Velocity(v) => sm64::sm64_set_mario_velocity(id, v[0], v[1], v[2]),
                 Request::Flow([x, y, z]) => sm64::sm64_er_zip(id, x, y, z, 0, 1),
                 Request::Slam { .. } => {}
                 Request::Glide => sm64::sm64_set_mario_action(id, ACT_ER_GLIDE),

@@ -61,7 +61,9 @@ pub const STORM_LEVEL: u8 = 4;
 const ZAP_UP: f32 = 4.5;
 /// the Ricochet Bolt: jumps after the first hit, each hit worth this of the one before, how far up or
 /// down a jump may reach (m), ticks to the first hit and between jumps, how thick it is (m)
-pub const RICOCHET_JUMPS: u8 = 5;
+pub const RICOCHET_JUMPS: u8 = 6;
+/// how far a ricochet jumps to the next (m; Part 16: twice what it was, "much more range")
+const RICOCHET_REACH: f32 = 16.0;
 pub const RICOCHET_DECAY: f32 = 0.85;
 const RICOCHET_RISE: f32 = 4.0;
 const RICOCHET_FIRST: u32 = 3;
@@ -102,7 +104,7 @@ impl Chain {
             return None;
         }
         let tally = |key: u64| self.tally.iter().find(|t| t.0 == key).map_or((0, f32::MIN), |t| (t.1, t.2));
-        let (key, at) = crate::traps::ricochet_next(from, cands, self.just, tally, JUMP_REACH, RICOCHET_RISE, clear)?;
+        let (key, at) = crate::traps::ricochet_next(from, cands, self.just, tally, RICOCHET_REACH, RICOCHET_RISE, clear)?;
         self.left -= 1;
         match self.tally.iter_mut().find(|t| t.0 == key) {
             Some(t) => {
@@ -394,7 +396,7 @@ impl Bolts {
             crate::impact::element_spark(at, [1.0, 0.95, 0.6], 1.0);
             sound(SOUND_ZAP, 0.16);
             // (on to the next by the shell's rule, in sight)
-            let around = enemies(at, JUMP_REACH + 2.0, origin);
+            let around = enemies(at, RICOCHET_REACH + 2.0, origin);
             let cands: Vec<(u64, Vec3)> = around.iter().map(|(h, c, _)| (combat::handle_key(h), *c)).collect();
             let hit = r.chain.hits();
             let Some((key, to)) = r.chain.next(at, &cands, |a, b| sighted(ray, a, b)) else { continue };
@@ -699,12 +701,12 @@ mod tests {
     }
 
     /// Three enemies: A B C A B C (like the shell: the fewest hits, then the longest ago, then the
-    /// nearest), five jumps and no more.
+    /// nearest), six jumps and no more.
     #[test]
-    fn a_ricochet_cycles_through_them_for_five_jumps() {
+    fn a_ricochet_cycles_through_them_for_six_jumps() {
         let e = [(1, at(0.0, 0.0)), (2, at(3.0, 0.0)), (3, at(5.0, 0.0))];
-        assert_eq!(jumps(1, &e, clear), vec![2, 3, 1, 2, 3]);
-        assert_eq!(RICOCHET_JUMPS, 5);
+        assert_eq!(jumps(1, &e, clear), vec![2, 3, 1, 2, 3, 1]);
+        assert_eq!(RICOCHET_JUMPS, 6);
     }
 
     /// Two enemies: back and forth, never the same twice in a row; one alone: nowhere to go.
@@ -712,7 +714,7 @@ mod tests {
     fn a_ricochet_never_hits_the_same_one_twice_in_a_row() {
         let two = [(1, at(0.0, 0.0)), (2, at(4.0, 0.0))];
         let order = jumps(1, &two, clear);
-        assert_eq!(order, vec![2, 1, 2, 1, 2]);
+        assert_eq!(order, vec![2, 1, 2, 1, 2, 1]);
         let alone = [(1, at(0.0, 0.0))];
         assert!(jumps(1, &alone, clear).is_empty());
         // (any group: no key twice in a row, counting the first)
@@ -720,18 +722,18 @@ mod tests {
         let mut seq = vec![1];
         seq.extend(jumps(1, &e, clear));
         assert!(seq.windows(2).all(|w| w[0] != w[1]), "{seq:?}");
-        assert_eq!(seq.len(), 6);
+        assert_eq!(seq.len(), 7);
     }
 
-    /// Each jump is 8 m at most (along the ground) and in sight.
+    /// Each jump is 16 m at most (along the ground) and in sight.
     #[test]
-    fn a_ricochet_jumps_8_m_in_sight() {
-        assert_eq!(JUMP_REACH, 8.0);
-        // (the second is 7 m from the first, the third 9 m from the second: it stops there)
-        let e = [(1, at(0.0, 0.0)), (2, at(7.0, 0.0)), (3, at(16.0, 0.0))];
-        assert_eq!(jumps(1, &e, clear), vec![2, 1, 2, 1, 2]);
-        // (only 3, out of 8 m of both: nowhere)
-        assert!(jumps(3, &[(3, at(16.0, 0.0)), (1, at(0.0, 0.0))], clear).is_empty());
+    fn a_ricochet_jumps_16_m_in_sight() {
+        assert_eq!(RICOCHET_REACH, 16.0);
+        // (the second is 14 m from the first, the third 18 m from the second: it stops there)
+        let e = [(1, at(0.0, 0.0)), (2, at(14.0, 0.0)), (3, at(32.0, 0.0))];
+        assert_eq!(jumps(1, &e, clear), vec![2, 1, 2, 1, 2, 1]);
+        // (only 3, out of 16 m of both: nowhere)
+        assert!(jumps(3, &[(3, at(32.0, 0.0)), (1, at(0.0, 0.0))], clear).is_empty());
         // behind a wall: not that one, even the nearest
         let e = [(1, at(0.0, 0.0)), (2, at(2.0, 0.0)), (3, at(5.0, 0.0))];
         let seen = |_: Vec3, to: Vec3| to.x != 2.0;

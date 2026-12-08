@@ -338,6 +338,21 @@ const LATE_CODES: [Attack; 22] = [
 /// not an attack: an impact's flat share (`impact`), the share as the hit's scale
 pub const IMPACT_CODE: u8 = 199;
 
+/// Part 16, pinball: a regular enemy flung by `flings` flies off this fast and up (m/s: a small one
+/// some 10 m; a medium one 0.6 of it), its landing this share (% of its max HP, never a kill)
+const PINBALL_SPEED: f32 = 12.0;
+const PINBALL_UP: f32 = 5.0;
+const PINBALL_LANDING: f32 = 3.0;
+
+/// The blows that fling a regular enemy into a pinball flight (Part 16): the Avalanche, Blood Whirl,
+/// the Chomp's string end and cyclone's release, a Special's last burst with the Chomp, the swing
+/// kick, and the hammer's blows at full momentum (momentum.rs).
+fn flings(attack: Attack) -> bool {
+    matches!(attack, Attack::Art(3 | 7) | Attack::ChainEnd | Attack::ChompEnd | Attack::SwingKick)
+        || (attack == Attack::SpecialEnd && crate::weapons::current() == crate::weapons::CHOMP)
+        || (attack.hammer_blow() && crate::momentum::full())
+}
+
 /// Part 16: every blow of Mario's 5% down (ini `part16_damage_factor`)
 const PART16_ALL: f32 = 0.95;
 
@@ -820,8 +835,7 @@ impl Attack {
     /// boomerang's x1.25.
     fn tuning(self) -> f32 {
         let name = format!("{self:?}");
-        let hammer = name.starts_with("Hammer")
-            || matches!(self, Attack::HammerSmash | Attack::Quake | Attack::QuakeBig | Attack::Titan | Attack::Flurry | Attack::FlurryEnd | Attack::Golf | Attack::GolfDrag | Attack::Pound | Attack::Comet | Attack::CometRing);
+        let hammer = self.hammer_blow();
         let chomp = name.starts_with("Chomp") || matches!(self, Attack::Chain | Attack::ChainEnd | Attack::Lasso | Attack::Frenzy | Attack::FrenzyEnd);
         if name.starts_with("Sword") || hammer {
             1.1
@@ -832,6 +846,13 @@ impl Attack {
         } else {
             1.0
         }
+    }
+
+    /// One of the hammer's blows (its string, slams, quakes, drum, golf, charge, comet; Part 16's
+    /// Frost Pillar and Avalanche): the momentum's (momentum.rs).
+    pub fn hammer_blow(self) -> bool {
+        format!("{self:?}").starts_with("Hammer")
+            || matches!(self, Attack::Quake | Attack::QuakeBig | Attack::Titan | Attack::Flurry | Attack::FlurryEnd | Attack::Golf | Attack::GolfDrag | Attack::Pound | Attack::Comet | Attack::CometRing | Attack::Art(2 | 7))
     }
 
     /// A blow that drives him back hard enough to slam him into a wall right behind (WALL!).
@@ -1854,9 +1875,24 @@ fn sword_shove(attack: Attack) -> Option<f32> {
     ends_run.then(|| if crate::impact::stop(attack) >= 5 { SHOVE_HEAVY } else { SHOVE })
 }
 
+/// the Chain Chomp's shove on a regular enemy (m: Part 16, "more push"), the Ricochet Bolt's
+const CHOMP_SHOVE: f32 = 1.2;
+const RICOCHET_SHOVE: f32 = 1.5;
+
+/// How far the Chain Chomp's `attack` shoves a regular enemy back (m): its lash, bites and sweep
+/// (not the frenzy's quick bites, the lasso's pull or the launcher; its string's end flings:
+/// pinball), and the Ricochet Bolt's jumps (the level-2 bolt is theirs).
+fn chomp_shove(attack: Attack) -> Option<f32> {
+    match attack {
+        Attack::Chain | Attack::Chomp | Attack::ChompSpin | Attack::ChompAir | Attack::ChompRush => Some(CHOMP_SHOVE),
+        Attack::Bolt(2) => Some(RICOCHET_SHOVE),
+        _ => None,
+    }
+}
+
 /// A regular enemy `h` (not a boss, not juggled, carried or flying) moved `dist` m straight away
 /// from Mario at `me` along the ground, if nothing's in its way.
-fn shove_back(h: &FieldInsHandle, me: glam::Vec3, dist: f32) {
+pub(crate) fn shove_back(h: &FieldInsHandle, me: glam::Vec3, dist: f32) {
     let busy = crate::juggle::is_juggled(h) || crate::carry::is_carried(h) || crate::knock::is_flying(h) || crate::bat::is_flying(h) || crate::swing::is_down(h);
     if !liftable(h) || busy {
         return;
@@ -2564,6 +2600,8 @@ fn take_share(handle: &FieldInsHandle, attack: Attack, scale: f32) -> Option<boo
     }
     // the weapon's element against him (element.rs): weak to it, or resisting it; frostbitten
     pct *= crate::element::damage_factor(handle, chr, attack);
+    // a big one Cappy marked (cappy.rs)
+    pct *= crate::cappy::mark_bonus(handle_key(handle));
     // Star Power (starpower.rs): more, a boss less so; it drains by what's dealt
     if attack != Attack::StarBlast {
         pct *= crate::starpower::damage_now(boss);
@@ -3003,7 +3041,9 @@ enum Reach {
 }
 
 /// the blade's reach either side of it (SM64 units, at its size)
-const BLADE_REACH: f32 = 45.0;
+const BLADE_REACH: f32 = 55.0;
+/// a cut reaches this much past the blade's length along it (Part 16: 20% farther)
+const BLADE_LONGER: f32 = 1.2;
 
 /// Whether a blade from `grip` to `tip`, swept from `prev_grip` / `prev_tip` over the tick, passes
 /// within `reach` of an upright body (feet `foot`, `radius`, up to `top`): points along it, each
@@ -3033,7 +3073,9 @@ fn reached(state: &sm64::SM64MarioState, targets: &[([f32; 3], f32, f32, usize)]
         let hit = match reach {
             Reach::Blade => {
                 let Some(s) = swing else { continue };
-                blade_reaches(s.grip, s.head, s.prev_grip, s.prev, BLADE_REACH * s.scale, foot, radius, top)
+                // (Part 16: the cut reaches past the steel, BLADE_LONGER: "it could stretch a little")
+                let (tip, prev_tip) = (s.grip + (s.head - s.grip) * BLADE_LONGER, s.prev_grip + (s.prev - s.prev_grip) * BLADE_LONGER);
+                blade_reaches(s.grip, tip, s.prev_grip, prev_tip, BLADE_REACH * s.scale, foot, radius, top)
             }
             Reach::Arc(c, r, cos) => {
                 let d = flat(foot - c);
@@ -3473,7 +3515,7 @@ impl Combat {
                 let me = glam::Vec3::new(me.0, me.1, me.2);
                 let roll_size = (attack == Attack::Roll).then(|| crate::juggle::pull_size(handle, target.radius * crate::scale(), target.height * crate::scale()));
                 // (L2's roll bowls a small one up; its tackle launches as the launchers do)
-                if (matches!(attack, Attack::Uppercut | Attack::UppercutTop | Attack::Launch | Attack::RangUpper | Attack::ChompLaunch | Attack::Rise | Attack::HammerRise | Attack::SwordRise | Attack::SwordLauncher | Attack::FistFlurryEnd | Attack::FrenzyEnd | Attack::RollTackle)
+                if (matches!(attack, Attack::Uppercut | Attack::UppercutTop | Attack::Launch | Attack::RangUpper | Attack::ChompLaunch | Attack::Rise | Attack::HammerRise | Attack::SwordRise | Attack::SwordLauncher | Attack::FistFlurryEnd | Attack::FrenzyEnd | Attack::RollTackle | Attack::Art(0 | 2 | 8 | 9) | Attack::CapHit)
                     || roll_size == Some(crate::juggle::PullSize::Small))
                     && !hands_off(handle)
                 {
@@ -3544,6 +3586,21 @@ impl Combat {
                 ) {
                     // (from afar: an enemy up in the air stays up where it is, Devil May Cry's guns)
                     crate::juggle::shot(handle);
+                } else if flings(attack) && !hands_off(handle) && liftable(handle) && !crate::juggle::is_juggled(handle) {
+                    // Part 16, pinball: thrown off along the blow into a flight that bowls over
+                    // whoever it meets (bat.rs, no kill); a small one far, a medium one a little
+                    let (radius_m, height_m) = (target.radius * crate::scale(), target.height * crate::scale());
+                    let at = glam::Vec3::new(target.er.0, target.er.1, target.er.2);
+                    let dir = (at - me).with_y(0.0).normalize_or(glam::Vec3::Z);
+                    let (speed, up) = match crate::juggle::pull_size(handle, radius_m, height_m) {
+                        crate::juggle::PullSize::Small => (PINBALL_SPEED, PINBALL_UP),
+                        _ => (PINBALL_SPEED * 0.6, PINBALL_UP * 0.6),
+                    };
+                    if crate::bat::ring_out(handle, dir, speed, up, PINBALL_LANDING, false) {
+                        log(format!("combat: pinball, {attack:?} flings it ({speed:.0} m/s)"));
+                    } else {
+                        crate::juggle::hit(handle, me);
+                    }
                 } else if matches!(attack, Attack::ChompSlam | Attack::ChompSlamLand | Attack::ChompYank) {
                     // (the Chomp Slam's own: the flight and the bounce are juggle::sling's, a landing
                     // that sent it up again on the spot was no bounce for a blow to send up)
@@ -3730,12 +3787,6 @@ impl Combat {
                         .unwrap_or(glam::Vec3::new(target.er.0 - me.0, 0.0, target.er.2 - me.2));
                     crate::bat::home_run(handle, dir);
                 }
-                // the boulder: off a big one it bounces, a regular one counts for the strike
-                if attack == Attack::Rock {
-                    let me = player.modules.physics.position;
-                    let big = !liftable(handle) || target.radius * crate::scale() > 0.9;
-                    crate::rock::rolled_into(target.key, glam::Vec3::new(target.er.0, target.er.1 + 0.6, target.er.2), big, glam::Vec3::new(me.0, me.1, me.2));
-                }
                 // L2's roll (roll.rs): off a big body Mario flips back, three regular ones bowled
                 // over in one roll are a STRIKE!; the wall strike landed pops him back up
                 if attack == Attack::Roll {
@@ -3768,6 +3819,13 @@ impl Combat {
                 let me = player.modules.physics.position;
                 let at = glam::Vec3::new(target.er.0, target.er.1 + (target.height * crate::scale()).min(3.0) * 0.5, target.er.2);
                 crate::impact::hit(at, glam::Vec3::new(me.0, me.1 + 0.6, me.2), attack);
+                // (the hammer's momentum: a stack a landed blow, a chime a note higher each)
+                if attack.hammer_blow() {
+                    if let Some(n) = crate::momentum::landed() {
+                        crate::style::chime(n);
+                        log(format!("hammer: momentum {n}"));
+                    }
+                }
                 // (the one struck holds still with Mario: hitfreeze.rs)
                 if let Some(h) = target.handle.as_ref() {
                     crate::hitfreeze::struck(h, crate::impact::stop(attack));
@@ -3776,7 +3834,9 @@ impl Combat {
                 // heavy ones more
                 // (not the many-hit ones' each blow: the stabs, the Flurry's cuts, the air string's,
                 // nor the launchers: they'd push the enemy out of the rest of it)
-                if let (Some(dist), false) = (sword_shove(attack), crate::coop::guest()) {
+                // (Part 16: the Chain Chomp's bites and lashes shove too, hard: CHOMP_SHOVE; the
+                // Ricochet Bolt's hits a little, RICOCHET_SHOVE)
+                if let (Some(dist), false) = (sword_shove(attack).or(chomp_shove(attack)), crate::coop::guest()) {
                     if let Some(h) = target.handle.as_ref() {
                         shove_back(h, glam::Vec3::new(me.0, me.1, me.2), dist);
                     }

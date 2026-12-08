@@ -17,7 +17,6 @@ use glam::Vec3;
 /// what the abilities cost (coins), on top of their waits
 pub const COST_RIDE: u32 = 8;
 pub const COST_MEGA: u32 = 8;
-pub const COST_ROCK: u32 = 5;
 pub const COST_WING: u32 = 3;
 
 const LIFETIME: f32 = 20.0;

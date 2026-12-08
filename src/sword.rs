@@ -102,8 +102,8 @@ pub fn held_dir(face: f32, yaw: f32, pitch: f32) -> Vec3 {
 /// on his feet, in the air and in its moves. SM64 keeps its B where it's something else (a stroke
 /// in the water, letting go of a pole or a ledge, a cutscene, a shell).
 pub fn owns_b(action: u32) -> bool {
-    // (the Rock Mushroom's boulder rams on B, whatever is in hand; the roll's B is its tackle)
-    if action == crate::rock::ACT_ER_ROCK || action == crate::roll::ACT_ER_ROLL {
+    // (the roll's B is its tackle)
+    if action == crate::roll::ACT_ER_ROLL {
         return false;
     }
     const GROUP_MASK: u32 = 0x1C0;
@@ -260,8 +260,8 @@ mod tests {
         const ACT_LEDGE_GRAB: u32 = 0x0800_034B;
         const ACT_READING_SIGN: u32 = 0x0000_1308;
         const ACT_RIDING_SHELL_GROUND: u32 = 0x2081_0446;
-        // (and the Rock Mushroom's boulder: its ram)
-        for a in [ACT_WATER_IDLE, ACT_HOLDING_POLE, ACT_LEDGE_GRAB, ACT_READING_SIGN, ACT_RIDING_SHELL_GROUND, crate::rock::ACT_ER_ROCK] {
+        // (and the roll: its tackle)
+        for a in [ACT_WATER_IDLE, ACT_HOLDING_POLE, ACT_LEDGE_GRAB, ACT_READING_SIGN, ACT_RIDING_SHELL_GROUND, crate::roll::ACT_ER_ROLL] {
             assert!(!owns_b(a), "{a:#x}");
         }
     }

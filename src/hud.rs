@@ -836,6 +836,18 @@ fn draw_fx(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], size:
             }
         }
     }
+    // Cappy out (cappy.rs, D-pad left): the cap alone, spinning where it flies
+    if let Some((head, spin)) = crate::cappy::sprite() {
+        if let (Some((c, z)), Some((top, _))) = (project(head, size), project(head + Vec3::Y * 0.22, size)) {
+            let h = (c[1] - top[1]) * 2.0;
+            if z < 60.0 && h > 1.0 {
+                let w = h * spin.cos();
+                let (u0, u1) = if w >= 0.0 { (0.0, 1.0) } else { (1.0, 0.0) };
+                let w = w.abs().max(h * 0.25);
+                dl.add_image(textures[IMG_CAPPY], [c[0] - w * 0.5, c[1] - h * 0.5], [c[0] + w * 0.5, c[1] + h * 0.5]).uv_min([u0, 0.0]).uv_max([u1, 1.0]).build();
+            }
+        }
+    }
     // the blows that landed: a star burst each, growing a little as it goes
     for spark in &fx.sparks {
         let t = spark.t;
@@ -1833,11 +1845,11 @@ impl ImguiRenderLoop for Overlay {
         // draining while he's big)
         let mut caps = crate::caps::hud();
         let (mega_ready, mega_on) = crate::mega::hud();
-        let (rock_ready, rock_left) = crate::rock::hud();
         caps[2] = mega_ready;
-        caps[0] = rock_ready;
+        // (Cappy, D-pad left: always ready, lit while it's out)
+        caps[0] = 1.0;
         {
-            let worn = if mega_on { Some(2) } else if rock_left.is_some() { Some(0) } else { crate::caps::active() };
+            let worn = if mega_on { Some(2) } else if crate::cappy::out() { Some(0) } else { crate::caps::active() };
             let s = 20.0 * px;
             // (under the lives, coins and stars counters, which take the top 31 SM64 pixels)
             let (x0, y0) = (22.0 * px, 38.0 * px);
@@ -1850,17 +1862,12 @@ impl ImguiRenderLoop for Overlay {
                 let alpha = if on || ready >= 1.0 { 1.0 } else { 0.35 };
                 let img = match i {
                     2 => IMG_MUSHROOM,
-                    0 => IMG_ROCK,
+                    0 => IMG_CAPPY,
                     _ => IMG_CAP_BOX + i,
                 };
                 dl.add_image(textures[img], [x - grow, y0 - grow], [x + s + grow, y0 + s + grow])
                     .col([1.0, 1.0, 1.0, alpha])
                     .build();
-                if let (0, Some(left)) = (i, rock_left) {
-                    let bar = [x, y0 + s + px * 2.0];
-                    dl.add_rect(bar, [x + s, bar[1] + px * 2.0], [0.0, 0.0, 0.0, 0.6]).filled(true).build();
-                    dl.add_rect(bar, [x + s * left, bar[1] + px * 2.0], [0.75, 0.7, 0.62, 0.95]).filled(true).build();
-                }
                 if let (2, Some(left)) = (i, crate::mega::left()) {
                     let bar = [x, y0 + s + px * 2.0];
                     dl.add_rect(bar, [x + s, bar[1] + px * 2.0], [0.0, 0.0, 0.0, 0.6]).filled(true).build();
