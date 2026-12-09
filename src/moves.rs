@@ -70,6 +70,8 @@ pub const ACT_ER_ZIP: u32 = 0x0080_0892;
 /// timing (timing.rs): the Mikiri stomp, the dash strike
 pub const ACT_ER_MIKIRI: u32 = 0x0082_0893;
 pub const ACT_ER_BONK: u32 = 0x0080_039A;
+/// the dash's slide to a stop with the stick at rest (not invulnerable)
+const ACT_ER_DASH_END: u32 = 0x0000_047D;
 /// the hook's (hook.rs): the home run, the kick off the rope (colossus.rs) or the line (odm.rs)
 pub const ACT_ER_HOME_RUN: u32 = 0x0080_039B;
 pub const ACT_ER_SWING_KICK: u32 = 0x0080_0896;
@@ -187,6 +189,10 @@ const LEAN: f32 = 0.6;
 const LEAN_SLOW: f32 = 14.0;
 /// the freeflow: a blow at most this long ago (ticks) and B is a leap to the next enemy
 const FLOW_AFTER: u32 = 24;
+/// the dash's follow-ups (X the dash strike, Y the launcher, RB the element strike): from this many
+/// ticks into it (its first ticks are the dodge) to this many after it
+const POST_FROM: u32 = 3;
+const POST_AFTER: u32 = 10;
 /// X this soon (ticks) after the dash ended: the dash strike, at most this often (as er_moves.c's
 /// ER_BONK_EVERY)
 const BONK_AFTER: u32 = 4;
@@ -416,6 +422,11 @@ pub struct Moves {
     lb_used: bool,
     /// the RB element strike was used in this string (once a string)
     strike_used: bool,
+    /// out of a dash (B's, the Star Step, the heavy roll, L2's roll): when it began and was last
+    /// seen, and whether its follow-up (X, Y or RB) was used
+    post_start: Option<u32>,
+    post_seen: Option<u32>,
+    post_used: bool,
     /// the weapon in hand (weapons.rs)
     pub weapon: u8,
     /// in the sweep, and when it (and the hammer's slam) last ended
@@ -585,6 +596,9 @@ impl Moves {
             lb_down: false,
             lb_used: false,
             strike_used: false,
+            post_start: None,
+            post_seen: None,
+            post_used: false,
             weapon: crate::weapons::FISTS,
             in_sweep: false,
             sweep_end: None,
@@ -851,8 +865,14 @@ impl Moves {
     /// (artmoves.rs STRIKES) as its next blow rather than a fireball; None: RB is the fireball's.
     pub fn strike(&mut self, action: u32, tick: u32) -> Option<Request> {
         let in_string = self.attack_seen.is_some_and(|t| tick.wrapping_sub(t) <= FLOW_AFTER);
-        if !in_string || self.strike_used || crate::mega::active() || action & (ACT_FLAG_INVULNERABLE | ACT_NO_MOVES) != 0 {
+        // (out of a dash too, its follow-up: the dash itself is invulnerable)
+        let post = self.post_ready(action, tick);
+        if !(post || in_string && !self.strike_used) || crate::mega::active() || action & ACT_NO_MOVES != 0 || action & ACT_FLAG_INVULNERABLE != 0 && !post {
             return None;
+        }
+        if post {
+            self.post_used = true;
+            self.attack_seen = Some(tick);
         }
         // (a scripted move: only where it may go on to the next)
         if crate::script::is_script(action) && self.script.cancel() & crate::script::NEXT == 0 {
@@ -862,6 +882,28 @@ impl Moves {
         let id = crate::script::STRIKE + crate::specials::slot(self.weapon);
         crate::log(format!("moves: RB element strike ({})", crate::script::MOVES[id as usize].name));
         Some(Request::Script { id, air: action & ACT_FLAG_AIR != 0, yaw: None })
+    }
+
+    /// A tick in a dash (B's, the Star Step, the heavy roll, its slide to a stop, L2's roll): a new
+    /// one (not seen the tick before) gives the follow-up back.
+    fn note_dash(&mut self, action: u32, tick: u32) {
+        if dodging(action) || action == ACT_ER_DASH_END || action == crate::roll::ACT_ER_ROLL {
+            if self.post_seen.is_none_or(|t| tick.wrapping_sub(t) > 1) {
+                self.post_start = Some(tick);
+                self.post_used = false;
+            }
+            self.post_seen = Some(tick);
+        }
+    }
+
+    /// The dash's follow-up may come now (`action`: SM64's): on foot, from POST_FROM ticks into a dash
+    /// to POST_AFTER after it, not yet used (L2's roll only once it's over: in it X is the tackle).
+    fn post_ready(&self, action: u32, tick: u32) -> bool {
+        !self.post_used
+            && action != crate::roll::ACT_ER_ROLL
+            && action & ACT_FLAG_AIR == 0
+            && self.post_seen.is_some_and(|t| tick.wrapping_sub(t) <= POST_AFTER)
+            && self.post_start.is_some_and(|t| tick.wrapping_sub(t) >= POST_FROM)
     }
 
     /// Blows of the string so far (the Dodge Offset's step): the Star Sword's by its string's move
@@ -1142,6 +1184,38 @@ impl Moves {
                 self.attack_seen = Some(tick);
                 let name = crate::weapons::NAMES.get(self.weapon as usize).copied().unwrap_or("?");
                 crate::log(format!("moves: Dodge Offset, {name} string goes on at step {}", step + 1));
+                return Some(r);
+            }
+        }
+        // out of a dash (B's dash, the Star Step, the heavy roll, the end of L2's roll): X the
+        // weapon's dash strike (dashmoves.rs; the sword's iai), Y its launcher (the fists' Koopa shell, below), RB
+        // its element strike (strike()); one a dash, each opening the string
+        self.note_dash(a, tick);
+        if (x_pressed || y_pressed) && self.post_ready(a, tick) && allowed && !locked && !closer && !crate::mega::active() && !crate::script::is_script(a) {
+            use crate::weapons::{CHOMP, FISTS, HAMMER, RANG, SWORD};
+            // (the sword's X is its Lightning iai, swordplay.rs: left to it)
+            let req = if x_pressed {
+                crate::dashmoves::id_of(self.weapon).map(|id| (Request::Script { id, air: false, yaw: None }, crate::script::named(id)))
+            } else {
+                match self.weapon {
+                    SWORD => Some((Request::Script { id: crate::script::SW_LAUNCHER, air: false, yaw: None }, "the sword's launcher")),
+                    HAMMER => Some((Request::Action(ACT_ER_HAMMER_LAUNCH, 0), "the hammer launcher")),
+                    CHOMP => {
+                        self.bite_at = Some(tick);
+                        Some((Request::Action(ACT_ER_CHOMP, 3), "the Chomp bite"))
+                    }
+                    RANG if crate::boomerang::ready() > 0 => Some((Request::Action(ACT_ER_THROW, THROW_UPPER), "the boomerang launcher")),
+                    // (the fists: the Koopa shell, below)
+                    FISTS | _ => None,
+                }
+            };
+            if let Some((r, name)) = req {
+                self.post_used = true;
+                self.dash_seen = None;
+                self.x_chain = 1;
+                self.chain_seen = Some(tick);
+                self.attack_seen = Some(tick);
+                crate::log(format!("moves: out of the dash, {name} ({})", if x_pressed { "X" } else { "Y" }));
                 return Some(r);
             }
         }
@@ -1851,6 +1925,32 @@ mod tests {
         b_step(&mut m, ACT_IDLE, false, false, 100);
         let r = b_step(&mut m, ACT_IDLE, true, false, 101);
         assert!(matches!(r, Some(Request::Action(ACT_ER_DASH, 0))), "{r:?}");
+    }
+
+    /// The dash's follow-up (X, Y, RB): not in its first ticks (the dodge), up to POST_AFTER after
+    /// it, once a dash; never in L2's roll itself (X is its tackle) but out of it.
+    #[test]
+    fn a_dash_opens_its_follow_up() {
+        let mut m = Moves::new();
+        m.note_dash(ACT_ER_DASH, 100);
+        assert!(!m.post_ready(ACT_ER_DASH, 100));
+        m.note_dash(ACT_ER_DASH, 101);
+        m.note_dash(ACT_ER_DASH, 102);
+        m.note_dash(ACT_ER_DASH, 103);
+        assert!(m.post_ready(ACT_ER_DASH, 103));
+        m.note_dash(ACT_IDLE, 104);
+        assert!(m.post_ready(ACT_IDLE, 103 + POST_AFTER));
+        assert!(!m.post_ready(ACT_IDLE, 104 + POST_AFTER));
+        // (in the air: no)
+        assert!(!m.post_ready(ACT_JUMP, 105));
+        // (used: not again until the next dash)
+        m.post_used = true;
+        assert!(!m.post_ready(ACT_IDLE, 105));
+        for t in 200..206 {
+            m.note_dash(crate::roll::ACT_ER_ROLL, t);
+        }
+        assert!(!m.post_ready(crate::roll::ACT_ER_ROLL, 205));
+        assert!(m.post_ready(ACT_IDLE, 207));
     }
 
     /// The Star Trick: two in an airtime (a plain air dash with no enemy counts), landing gives them back.

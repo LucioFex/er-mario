@@ -1,10 +1,11 @@
-//! The Star Sword's B (Part 12.6a): the Star Step on foot, the Star Trick in the air. A short step
-//! whose first ticks are a parry window: an attack that has just begun, close and facing Mario, is
+//! The Star Sword's B (Part 12.6a): the Star Step on foot, the Star Trick in the air. A whole dash
+//! (it was half of one: a worse dash) whose first ticks are a parry window: an attack that has just begun, close and facing Mario, is
 //! met by its size. A small enemy (not a boss): the Phantom Cut, Mario vanishes in a star streak
 //! and is behind it, sheathing, the cut line flashing across it a moment later. A medium or big
 //! one: the parry, a blade clash, it staggers, Mario slides back and the next blows are the
 //! Riposte (the perfect dodge's counter window, x1.6). A colossus: the perfect dodge itself
-//! (Witch Time). No attack: just the step. In the air, with no blow coming, the Trick blinks him
+//! (Witch Time). Each of the three charges the blade: Storm Blade (stormblade.rs). No attack: just
+//! the step. In the air, with no blow coming, the Trick blinks him
 //! 1.5 m over the enemy he fights. All of it pure down here, the game's side below.
 
 use std::sync::Mutex;
@@ -18,13 +19,13 @@ use glam::Vec3;
 use crate::combat::{self, Attack, Combat};
 use crate::{log, sm64, worker};
 
-/// the dash's action arg for the short step (libsm64's act_er_dash scales its speeds)
+/// the dash's action arg for the Star Step (libsm64's act_er_dash: a whole dash, a touch further)
 pub const STEP_ARG: u32 = 1;
 /// the step's first ticks parry
-pub const WINDOW: u32 = 6;
+pub const WINDOW: u32 = 9;
 /// an attacker this close (m, off its body), its attack this old (s), facing Mario (cos 60°)
-pub const NEAR: f32 = 3.0;
-pub const AGE: (f32, f32) = (0.15, 0.9);
+pub const NEAR: f32 = 3.5;
+pub const AGE: (f32, f32) = (0.1, 1.0);
 /// Mario lands this far behind a small one's body (m), the cut flashes this many ticks later
 pub const BEHIND_GAP: f32 = 0.8;
 pub const CUT_AFTER: u32 = 10;
@@ -327,6 +328,7 @@ fn resolve(i: &In, combat: &mut Combat, player: &ChrIns, ray: Ray, f: crate::dod
             let Some(spot) = spot else { return };
             log(format!("sword: phantom cut on c{:04}", f.id));
             crate::dodge::spend();
+            crate::stormblade::grant(i.feet);
             crate::impact::phantom_streak(i.feet + Vec3::Y * 0.9, spot + Vec3::Y * 0.9);
             // (BEHIND! from the landing: the cut, a moment on, has it already)
             crate::odm::mark_behind(&f.handle, f.pos);
@@ -338,6 +340,7 @@ fn resolve(i: &In, combat: &mut Combat, player: &ChrIns, ray: Ray, f: crate::dod
         Verdict::Parry => {
             log(format!("sword: parry c{:04}", f.id));
             crate::dodge::spend();
+            crate::stormblade::grant(i.feet);
             // (the Riposte: the next blows are counters, no Flurry Rush of it)
             crate::dodge::open_counter(false);
             let dir = toward.normalize_or_zero();

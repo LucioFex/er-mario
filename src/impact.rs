@@ -124,6 +124,10 @@ fn feel(attack: Attack) -> Option<(u32, f32, bool)> {
         Attack::Art(3 | 4 | 9) => Some((1, 1.0, false)),
         Attack::Art(0 | 1 | 10) => Some((3, 1.4, true)),
         Attack::Art(_) => Some((4, 1.6, true)),
+        // the dash strikes: the slice's cuts light, the knee and the lunge a solid hit, the ram heavy
+        Attack::DashStrike(4) => Some((1, 1.0, false)),
+        Attack::DashStrike(2) => Some((4, 1.5, true)),
+        Attack::DashStrike(_) => Some((3, 1.3, false)),
         Attack::Special(_) => Some((0, 0.6, false)),
         Attack::SpecialEnd => Some((5, 1.8, true)),
         Attack::CapHit => Some((1, 0.8, false)),

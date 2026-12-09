@@ -2054,9 +2054,10 @@ s32 act_er_dash(struct MarioState *m) {
     }
 
     speed = sErDashSpeed[m->actionTimer < ER_DASH_TICKS ? m->actionTimer : ER_DASH_TICKS - 1];
-    // (the Star Sword's Star Step, arg 1: the same dash, about 2.2 m with the slide of its end)
+    // (the Star Sword's Star Step, arg 1: the whole dash, a touch further: it was half of one and
+    // felt like a worse dash; its reward is in its window, starstep.rs)
     if (m->actionArg == 1) {
-        speed *= 0.45f;
+        speed *= 1.05f;
     }
     // (the hammer's heavy roll, arg 2: B with the stick pushed, guard.rs)
     if (m->actionArg == 2) {

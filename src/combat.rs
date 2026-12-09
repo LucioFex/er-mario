@@ -287,6 +287,9 @@ pub enum Attack {
     SpecialEnd,
     /// Cappy (D-pad left, cappy.rs) striking
     CapHit,
+    /// X out of a dash (dashmoves.rs): 0 fists, 2 hammer, 3 Chain Chomp, 4 boomerang (1, the sword,
+    /// has its Lightning iai instead)
+    DashStrike(u8),
 }
 
 /// Every attack but the fireball's levels, in a fixed order: their codes on the wire (coop.rs).
@@ -329,11 +332,12 @@ const FIRE_CODE: u8 = 200;
 const FIRE_MAX: u8 = FIRE_CODE + 5;
 /// the attacks added once CODES was full (after the fireball's levels); only ever add at the end
 const LATE_CODE: u8 = FIRE_MAX + 1;
-const LATE_CODES: [Attack; 22] = [
+const LATE_CODES: [Attack; 26] = [
     Attack::Roll, Attack::RollTackle, Attack::WallKick,
     Attack::Art(0), Attack::Art(1), Attack::Art(2), Attack::Art(3), Attack::Art(4), Attack::Art(5), Attack::Art(6), Attack::Art(7), Attack::Art(8), Attack::Art(9), Attack::Art(10),
     Attack::Special(0), Attack::Special(1), Attack::Special(2), Attack::Special(3), Attack::Special(4), Attack::Special(5), Attack::SpecialEnd,
     Attack::CapHit,
+    Attack::DashStrike(0), Attack::DashStrike(2), Attack::DashStrike(3), Attack::DashStrike(4),
 ];
 /// not an attack: an impact's flat share (`impact`), the share as the hit's scale
 pub const IMPACT_CODE: u8 = 199;
@@ -433,6 +437,11 @@ impl Attack {
             Attack::Art(4) => Attack::Punch.spec(),
             Attack::Art(_) => Attack::GroundPound.spec(),
             Attack::Special(_) | Attack::CapHit => Attack::Punch.spec(),
+            // the dash strikes: the knee pops them up, the ram staggers
+            Attack::DashStrike(0) => Attack::Stomp.spec(),
+            Attack::DashStrike(2) => Attack::GroundPound.spec(),
+            Attack::DashStrike(3) => Attack::Kick.spec(),
+            Attack::DashStrike(_) => Attack::Punch.spec(),
             Attack::SpecialEnd => Attack::GroundPound.spec(),
             // (the banana and the shells on the sweep's bullet: the one knockdown() turns into a
             // knockdown for a moment)
@@ -634,6 +643,12 @@ impl Attack {
             Attack::Special(level) => (3.0 + 0.6 * level.min(5) as f32, "damage_special"),
             Attack::SpecialEnd => (10.0, "damage_special_end"),
             Attack::CapHit => (2.0, "damage_cap"),
+            // the dash strikes: a string's opener with the dash's weight (Twin Slice per cut; the
+            // sword's is its iai)
+            Attack::DashStrike(0) => (8.0, "damage_comet_knee"),
+            Attack::DashStrike(2) => (11.0, "damage_battering_ram"),
+            Attack::DashStrike(3) => (8.0, "damage_chomp_lunge"),
+            Attack::DashStrike(_) => (4.5, "damage_twin_slice"),
             // the hook's moves: setting things up more than hurting (the flight and the crash are
             // the show), the swing kick a strong blow for the risk of the swing
             Attack::HomeRun => (14.0, "damage_home_run"),
@@ -973,6 +988,7 @@ impl Attack {
             Attack::RollTackle => 1.2,
             Attack::WallKick => 1.3,
             Attack::Art(_) => 1.3,
+            Attack::DashStrike(_) => 1.3,
             Attack::Special(_) | Attack::SpecialEnd | Attack::CapHit => 1.0,
             Attack::HomeRun | Attack::Bowled | Attack::Tether => 1.0,
             Attack::SwingKick => 1.3,
@@ -1085,6 +1101,9 @@ impl Attack {
             // (the whirls hit each a few times: Blood Whirl, Venom Cyclone, Twin Fang's cuts; the
             // Special's pulses come on its own pace, specials.rs)
             Attack::Art(3 | 4) => 6,
+            // (Twin Slice's two spins: one cut each; the others one hit a strike)
+            Attack::DashStrike(4) => 6,
+            Attack::DashStrike(_) => 12,
             Attack::Art(9) => 5,
             // (the Wrecking Ball: its chain's line, then its impact 4 ticks on: one hit each)
             Attack::Art(8) => 4,
@@ -2567,6 +2586,15 @@ fn take_share(handle: &FieldInsHandle, attack: Attack, scale: f32) -> Option<boo
     if crate::dodge::countering() && !attack.ranged() && !attack.status() && attack != Attack::StarBlast {
         pct *= crate::dodge::COUNTER_DAMAGE;
     }
+    // Storm Blade (a perfect dodge with the sword, stormblade.rs): its blows charged
+    let storm = crate::stormblade::boosts(attack);
+    if storm {
+        pct *= crate::stormblade::DAMAGE;
+        // (and a bolt down through the one struck)
+        let ph = &chr.modules.physics;
+        let h = ph.hit_height.max(ph.chr_hit_height);
+        crate::stormblade::struck(glam::Vec3::new(ph.position.0, ph.position.1, ph.position.2), if h.is_finite() && h > 0.3 { h } else { 1.8 });
+    }
     // the vault's backstab (odm.rs): his blows on one he just leapt over, from behind it
     let behind = crate::odm::behind_bonus(handle);
     if behind > 1.0 && !attack.status() && !attack.continuous() {
@@ -3518,7 +3546,7 @@ impl Combat {
                 let me = glam::Vec3::new(me.0, me.1, me.2);
                 let roll_size = (attack == Attack::Roll).then(|| crate::juggle::pull_size(handle, target.radius * crate::scale(), target.height * crate::scale()));
                 // (L2's roll bowls a small one up; its tackle launches as the launchers do)
-                if (matches!(attack, Attack::Uppercut | Attack::UppercutTop | Attack::Launch | Attack::RangUpper | Attack::ChompLaunch | Attack::Rise | Attack::HammerRise | Attack::SwordRise | Attack::SwordLauncher | Attack::FistFlurryEnd | Attack::FrenzyEnd | Attack::RollTackle | Attack::Art(0 | 2 | 8 | 9) | Attack::CapHit)
+                if (matches!(attack, Attack::Uppercut | Attack::UppercutTop | Attack::Launch | Attack::RangUpper | Attack::ChompLaunch | Attack::Rise | Attack::HammerRise | Attack::SwordRise | Attack::SwordLauncher | Attack::FistFlurryEnd | Attack::FrenzyEnd | Attack::RollTackle | Attack::Art(0 | 2 | 8 | 9) | Attack::CapHit | Attack::DashStrike(0))
                     || roll_size == Some(crate::juggle::PullSize::Small))
                     && !hands_off(handle)
                 {

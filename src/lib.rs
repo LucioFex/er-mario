@@ -32,6 +32,8 @@ mod combat;
 mod combo;
 mod coop;
 mod cutscene;
+mod dashmoves;
+mod stormblade;
 mod critical;
 mod dodge;
 mod element;
@@ -2507,6 +2509,7 @@ fn frame(data: &FD4TaskData) {
         colossus::clear();
         odm::clear();
         starpower::clear();
+        stormblade::clear();
         cannon::clear();
         karting::clear();
         return;
@@ -2679,6 +2682,7 @@ fn frame(data: &FD4TaskData) {
             colossus::clear();
             odm::clear();
             starpower::clear();
+            stormblade::clear();
             cannon::clear();
             karting::clear();
             bat::clear();
@@ -3310,6 +3314,7 @@ fn frame(data: &FD4TaskData) {
         juggle::clear();
         style::clear();
         starpower::clear();
+        stormblade::clear();
         cannon::clear();
         karting::clear();
         timing::clear();
@@ -3352,6 +3357,7 @@ fn frame(data: &FD4TaskData) {
         colossus::clear();
         odm::clear();
         starpower::clear();
+        stormblade::clear();
         cannon::clear();
         karting::clear();
         worker::call("delete", move |_| unsafe { sm64::sm64_mario_delete(id) });
@@ -5362,6 +5368,8 @@ fn frame(data: &FD4TaskData) {
                     // Star Charge: the stars a NICE! lit, small gold glints along the blade's fuller
                     // (every few ticks; a lit one stays lit, swordplay.rs)
                     if let Some(s) = swing.filter(|s| s.blade) {
+                        // Storm Blade (a perfect dodge's): lightning crackling all along it
+                        stormblade::crackle(er(s.grip), er(s.head), m.ticks);
                         let lit = swordplay::stars_shown(m.ticks);
                         if lit > 0 && m.ticks % 4 == 0 {
                             for k in 0..lit {

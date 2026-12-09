@@ -91,6 +91,8 @@ pub fn grant(feet: Vec3, id: i32, anim: i32) {
     log(format!("dodge: perfect dodge (c{id:04}, attack {anim}), witch time"));
     crate::style::witch_time(SLOW_TIME);
     crate::impact::perfect_dodge(feet);
+    // (the Star Sword in hand: the blade charged with lightning, stormblade.rs)
+    crate::stormblade::grant(feet);
     worker::call("perfect dodge", |_| unsafe {
         sm64::sm64_play_sound_volume(SOUND_WAHA, 0.55);
         sm64::sm64_play_sound_volume(SOUND_SHORT_STAR, 0.35);
@@ -169,14 +171,14 @@ mod tests {
 
     #[test]
     fn an_attack_is_judged_by_its_animation_and_age() {
-        // the perfect dodge: any attack up to FRESH old; the Star Step: not before 0.15 s, not after 0.9
+        // the perfect dodge: any attack up to FRESH old; the Star Step: not before 0.1 s, not after 1.0
         assert!(attacking(3010, 0.05, (0.0, FRESH)));
         assert!(attacking(3010, 1.1, (0.0, FRESH)));
         assert!(!attacking(3010, 1.2, (0.0, FRESH)));
-        assert!(!attacking(3010, 0.1, crate::starstep::AGE));
-        assert!(attacking(3010, 0.15, crate::starstep::AGE));
-        assert!(attacking(3999, 0.9, crate::starstep::AGE));
-        assert!(!attacking(3010, 0.95, crate::starstep::AGE));
+        assert!(!attacking(3010, 0.05, crate::starstep::AGE));
+        assert!(attacking(3010, 0.1, crate::starstep::AGE));
+        assert!(attacking(3999, 1.0, crate::starstep::AGE));
+        assert!(!attacking(3010, 1.05, crate::starstep::AGE));
         // (idle, walking and the like are not attacks)
         assert!(!attacking(2000, 0.5, crate::starstep::AGE));
         assert!(!attacking(4000, 0.5, crate::starstep::AGE));
