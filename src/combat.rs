@@ -290,6 +290,8 @@ pub enum Attack {
     /// X out of a dash (dashmoves.rs): 0 fists, 2 hammer, 3 Chain Chomp, 4 boomerang (1, the sword,
     /// has its Lightning iai instead)
     DashStrike(u8),
+    /// L1 (the guard) just as a blow lands (guard.rs): the parry's electric counter-slash
+    StormParry,
 }
 
 /// Every attack but the fireball's levels, in a fixed order: their codes on the wire (coop.rs).
@@ -332,12 +334,13 @@ const FIRE_CODE: u8 = 200;
 const FIRE_MAX: u8 = FIRE_CODE + 5;
 /// the attacks added once CODES was full (after the fireball's levels); only ever add at the end
 const LATE_CODE: u8 = FIRE_MAX + 1;
-const LATE_CODES: [Attack; 26] = [
+const LATE_CODES: [Attack; 27] = [
     Attack::Roll, Attack::RollTackle, Attack::WallKick,
     Attack::Art(0), Attack::Art(1), Attack::Art(2), Attack::Art(3), Attack::Art(4), Attack::Art(5), Attack::Art(6), Attack::Art(7), Attack::Art(8), Attack::Art(9), Attack::Art(10),
     Attack::Special(0), Attack::Special(1), Attack::Special(2), Attack::Special(3), Attack::Special(4), Attack::Special(5), Attack::SpecialEnd,
     Attack::CapHit,
     Attack::DashStrike(0), Attack::DashStrike(2), Attack::DashStrike(3), Attack::DashStrike(4),
+    Attack::StormParry,
 ];
 /// not an attack: an impact's flat share (`impact`), the share as the hit's scale
 pub const IMPACT_CODE: u8 = 199;
@@ -442,6 +445,7 @@ impl Attack {
             Attack::DashStrike(2) => Attack::GroundPound.spec(),
             Attack::DashStrike(3) => Attack::Kick.spec(),
             Attack::DashStrike(_) => Attack::Punch.spec(),
+            Attack::StormParry => Attack::GroundPound.spec(),
             Attack::SpecialEnd => Attack::GroundPound.spec(),
             // (the banana and the shells on the sweep's bullet: the one knockdown() turns into a
             // knockdown for a moment)
@@ -649,6 +653,9 @@ impl Attack {
             Attack::DashStrike(2) => (11.0, "damage_battering_ram"),
             Attack::DashStrike(3) => (8.0, "damage_chomp_lunge"),
             Attack::DashStrike(_) => (4.5, "damage_twin_slice"),
+            // the L1 parry's counter-slash: a real cut (the user's "lastima al enemigo"), and the
+            // stagger and the counter after it are the rest of the reward
+            Attack::StormParry => (7.0, "damage_storm_parry"),
             // the hook's moves: setting things up more than hurting (the flight and the crash are
             // the show), the swing kick a strong blow for the risk of the swing
             Attack::HomeRun => (14.0, "damage_home_run"),
@@ -989,6 +996,7 @@ impl Attack {
             Attack::WallKick => 1.3,
             Attack::Art(_) => 1.3,
             Attack::DashStrike(_) => 1.3,
+            Attack::StormParry => 1.2,
             Attack::Special(_) | Attack::SpecialEnd | Attack::CapHit => 1.0,
             Attack::HomeRun | Attack::Bowled | Attack::Tether => 1.0,
             Attack::SwingKick => 1.3,
@@ -1104,6 +1112,7 @@ impl Attack {
             // (Twin Slice's two spins: one cut each; the others one hit a strike)
             Attack::DashStrike(4) => 6,
             Attack::DashStrike(_) => 12,
+            Attack::StormParry => 12,
             Attack::Art(9) => 5,
             // (the Wrecking Ball: its chain's line, then its impact 4 ticks on: one hit each)
             Attack::Art(8) => 4,
@@ -1227,7 +1236,7 @@ impl Attack {
             Attack::SwordCleave | Attack::SwordGreatSpin(2) => 8.0,
             Attack::SwordHelm | Attack::SwordLeap | Attack::SwordPhantom => 10.0,
             // (the parry: a guard break's weight)
-            Attack::SwordParry | Attack::HammerClang => 18.0,
+            Attack::SwordParry | Attack::HammerClang | Attack::StormParry => 18.0,
             // (the Chomp Slam: a hard landing; the yank takes a stance's worth by itself)
             Attack::ChompSlam => 14.0,
             Attack::ChompSlamLand => 8.0,

@@ -128,7 +128,7 @@ enemy (a boss's body fills its whole reach) lands on him again, each time for ha
 | Y in the air | Plunge: the higher he came down from, the more the slam charges (12 m: the titan's blow) | 15-30% |
 | X + A | Hammer upswing, up into the air with them | 11.5% |
 | B (stick still, held) | **Guard** (`src/guard.rs`): the hammer's head held up in front of him, he walks at 35% while it is up. Blows from the front 120° cost 75% less; the third blocked blow breaks the guard (1 s stunned, no guard for 2 s). No guard against a colossus's blows or from behind | |
-| B just before a blow lands | **Just Guard** (5 ticks): no damage, the attacker recoils (stance, a clang) and the next X within 1.6 s is a counter, x1.6 | 2% (the clang) |
+| B (or L1, any weapon) just before a blow lands | **Parry** (6 ticks, 0.2 s): no damage, a clash and a lightning arc into the attacker (it staggers), Mario thrown back a step into an electric rising counter-slash; the next X within 1.6 s is a counter, x1.6. With the Star Sword in hand it charges **Storm Blade** | 7% (the slash) |
 | B + stick pushed | **Heavy roll**: the dash at 0.6 of its speed, untouchable | |
 
 (Shares at the 0.6 damage factor: vanilla deals 5% less of them, Reforged 30% less. Bosses take a few % of their bar at most
@@ -743,7 +743,9 @@ end and cyclone fling. Damage: sword ×1.1, hammer ×1.1, Chomp ×1.15, boomeran
 everything ×0.95.
 
 **L1: guard, Weapon Arts and specials.** L1 raises the guard at once, with any weapon (a blow from
-the front takes a quarter, the third breaks it; the first 5 ticks are a Just Guard). A tap that
+the front takes a quarter, the third breaks it; the first 6 ticks are the **parry**: Mario is thrown back off
+the clash into an electric counter-slash that cuts the attacker and staggers it, and with the Star
+Sword in hand the blade is charged, Storm Blade). A tap that
 blocked nothing still switches weapon. **L1 + X** (or Y) is the weapon's **Weapon Art**: fists Volcano
 Kick, sword Lightning Lance (a 9 m thrust), hammer Avalanche (ring and slam), Chain Chomp Wrecking
 Ball, boomerang Twin Fang. **L1 + R1** is the weapon's **special** for one coin (God of War):

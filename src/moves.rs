@@ -687,6 +687,12 @@ impl Moves {
         self.guard.age(tick)
     }
 
+    /// The guard parried a blow (lib.rs): L1 let go after it takes no weapon (the counter-slash
+    /// drops the guard, so the release no longer sees it touched).
+    pub fn parried(&mut self) {
+        self.lb_used = true;
+    }
+
     /// A blow lands (lib.rs): what the guard makes of it.
     pub fn guard_judge(&mut self, tick: u32, procced: bool, at: Option<(bool, bool)>) -> crate::guard::Verdict {
         self.guard.judge_source(tick, procced, at)

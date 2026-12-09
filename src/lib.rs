@@ -3858,7 +3858,12 @@ fn frame(data: &FD4TaskData) {
                     let feet = glam::Vec3::new(here.x, here.y, here.z);
                     let sin = starstep::In { id: m.id, origin: m.origin, tick: m.ticks, action: m.state.action, feet, focus: m.focus.map(|f| f.0), targets: &targets };
                     match verdict {
-                        guard::Verdict::Just => guard::just(&sin, &mut m.combat, &player_ref.chr_ins, at.as_ref()),
+                        guard::Verdict::Just => {
+                            guard::just(&sin, &mut m.combat, &player_ref.chr_ins, at.as_ref());
+                            // (the counter-slash, thrown back off the clash; L1 let go after it is no switch)
+                            m.moves.parried();
+                            m.moves.queue(moves::Request::Script { id: guard::parry_move(weapons::current()), air: false, yaw: None }, m.ticks);
+                        }
                         guard::Verdict::Broken => {
                             guard::broken(feet);
                             m.moves.queue(moves::Request::Script { id: script::HAMMER_STUN, air: false, yaw: None }, m.ticks);

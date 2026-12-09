@@ -11,6 +11,8 @@ use fromsoftware_shared::FromStatic;
 use glam::Vec3;
 
 use crate::combat::{self, Attack, Combat};
+use crate::script::Ease::*;
+use crate::script::{k, Cancel, Clip, Move, ALL, BASE, FX_ZAP};
 use crate::{log, starstep};
 
 /// the front 120°: the attacker within 60° of where he faces (cos)
@@ -27,8 +29,9 @@ pub const BLEND: u32 = 3;
 /// an L1 guard this young (ticks) may still be a tap, the weapon switch: no slowed walk, no pose yet
 /// (it blocks all the same)
 pub const TAP_GRACE: u32 = 5;
-/// B this many ticks before a blow (or fewer) is the Just Guard
-pub const JUST_TICKS: u32 = 5;
+/// L1 (or the hammer's B) this many ticks before a blow (or fewer) is the Just Guard, the parry
+/// (0.2 s: Sekiro's deflect; the blow is seen a tick or so after it lands)
+pub const JUST_TICKS: u32 = 6;
 /// B let go and pressed again within this many ticks keeps its blocks counted and Just Guard spent
 pub const KEEP_TICKS: u32 = 30;
 /// ... and within these there is no new Just Guard at all
@@ -171,6 +174,64 @@ impl Guard {
     }
 }
 
+// ---- the parry's counter-slash (script.rs plays it) ------------------------------------------
+
+const FIRST_PUNCH: i32 = 0x67;
+const SECOND_PUNCH: i32 = 0x68;
+const FIRST_PUNCH_FAST: i32 = 0x69;
+const GENERAL_LAND: i32 = 0x57;
+const HOO: u32 = 0x241F_8081;
+/// (bolt.rs's, as the sword's moves use it)
+const THUNDER: u32 = 0x300C_8081;
+
+const fn clip(from: u16, anim: i32) -> Clip {
+    Clip { from, anim, frames: &[] }
+}
+const FIRST_FRAME: &[crate::script::Key] = &[k(0, 0.0, Linear)];
+const fn still(from: u16, anim: i32) -> Clip {
+    Clip { from, anim, frames: FIRST_FRAME }
+}
+
+/// The parry (the user's idea): the blow met on the weapon held up in front of him, he is thrown
+/// back off the clash a step, skidding low and coiled on his right, and out of the skid one rising
+/// cut up across to his left that cracks lightning where it ends (the blow itself lands at the
+/// clash, guard::just: this is its look and its weight). No blow lands on him while he skids; X
+/// goes on with the string (the counter window is open), B dashes, L1 swaps.
+pub const PARRY_SWORD: Move = Move {
+    name: "storm parry",
+    len: 26,
+    clips: &[still(0, SECOND_PUNCH), still(3, FIRST_PUNCH), clip(6, FIRST_PUNCH_FAST), clip(18, GENERAL_LAND)],
+    twist: &[k(0, 10.0, Linear), k(3, -36.0, InOut), k(6, -40.0, Linear), k(8, 34.0, Out), k(13, 28.0, Linear), k(21, 0.0, InOut)],
+    // (rocked back by the clash, then over the cut)
+    pitch: &[k(0, -16.0, Linear), k(3, -6.0, Out), k(6, 10.0, InOut), k(8, -10.0, Out), k(13, -8.0, Linear), k(21, 0.0, InOut)],
+    aim: &[0, 5],
+    // (thrown back: about 0.8 m, the skid dying as the cut comes)
+    speed: &[k(0, -7.5, Linear), k(5, -2.0, Out), k(8, 0.0, Out)],
+    squash: &[k(0, 0.9, Linear), k(3, 0.86, Out), k(6, 0.9, Linear), k(8, 1.12, Out), k(13, 1.0, InOut)],
+    dip: &[k(0, 4.0, Linear), k(3, 9.0, Out), k(6, 9.0, Linear), k(8, 0.0, Out)],
+    reach: &[k(0, 0.8, Linear), k(3, 0.95, InOut), k(14, 1.0, Linear), k(22, 0.5, InOut)],
+    // (held up across in front of him at the clash, low behind on his right in the skid, the cut up
+    // to high on his left: the rising slash's line)
+    blade_yaw: &[k(0, 10.0, Linear), k(3, -70.0, InOut), k(6, -72.0, Linear), k(7, -10.0, Linear), k(8, 50.0, Out), k(13, 48.0, Linear), k(22, 20.0, InOut)],
+    blade_pitch: &[k(0, 55.0, Linear), k(3, -19.0, InOut), k(6, -20.0, Linear), k(7, 10.0, Linear), k(8, 72.0, Out), k(13, 70.0, Linear), k(22, 15.0, InOut)],
+    blade_roll: &[k(0, 0.0, Linear), k(3, 40.0, InOut), k(14, 0.0, InOut)],
+    blade_held: (0, 26),
+    cancels: &[Cancel { into: ALL, from: 15, on_hit: 15 }],
+    sounds: &[(0, HOO, 0.0), (6, crate::sfx::SWING, 0.5), (8, THUNDER, 0.25)],
+    fx: &[(8, FX_ZAP)],
+    invulnerable: (0, 10),
+    locked: (0, 9),
+    ..BASE
+};
+
+/// The same with any other weapon: his body's, the weapon as he carries it.
+pub const PARRY: Move = Move { name: "parry", blade_yaw: &[], blade_pitch: &[], blade_roll: &[], blade_held: (0, 0), ..PARRY_SWORD };
+
+/// The counter-slash for the weapon `w` in hand (script id).
+pub fn parry_move(w: u8) -> u16 {
+    crate::script::STORM_PARRY + (w != crate::weapons::SWORD) as u16
+}
+
 // ---- the game's side ------------------------------------------------------------------------
 
 /// The enemy that hit him, as the guard needs it.
@@ -210,17 +271,33 @@ pub fn locate(by: &FieldInsHandle, feet: Vec3, targets: &[combat::Target], fresh
     Some(Located { handle, id, pos, radius_m, colossus: crate::colossus::is_colossus(radius_m, height_m) })
 }
 
-/// A Just Guard: no damage, the attacker recoils (a stance blow) with a clang, and the next blows
-/// are a counter (dodge.rs, x1.6 for 1.6 s). `at`: who hit him, if known.
+/// A Just Guard, the parry (L1 or the hammer's B just as the blow lands): no damage, a clash and
+/// a crack of lightning from his weapon into the attacker, which takes the counter-slash's cut
+/// (Attack::StormParry: a stance blow, it staggers); with the Star Sword in hand the blade is
+/// charged (Storm Blade, before the cut: it is the first charged blow); the next blows are a
+/// counter (dodge.rs, x1.6 for 1.6 s). lib.rs queues the counter-slash (`parry_move`). `at`: who
+/// hit him, if known.
 pub fn just(i: &starstep::In, combat: &mut Combat, player: &ChrIns, at: Option<&Located>) {
     let toward = at.map_or(Vec3::ZERO, |l| (l.pos - i.feet).with_y(0.0).normalize_or_zero());
-    log(format!("hammer: just guard{}", at.map_or(String::new(), |l| format!(" c{:04}", l.id))));
-    crate::impact::clash(i.feet + Vec3::Y + toward * 0.7);
+    log(format!("guard: parry{}", at.map_or(String::new(), |l| format!(" c{:04}", l.id))));
+    let contact = i.feet + Vec3::Y + toward * 0.7;
+    crate::impact::clash(contact);
+    crate::stormblade::grant(i.feet);
     if let Some(l) = at {
-        starstep::strike(i, combat, player, &l.handle, l.pos, l.radius_m, Attack::HammerClang);
+        // (an arc from the clash into its chest, as the sword's charge would crack: 3D bolts)
+        let chest = l.pos + Vec3::Y * (0.6 + l.radius_m.min(1.2));
+        crate::bolt::slash(contact, chest, 0.12);
+        crate::bolt::slash(chest + Vec3::Y * 3.0 + toward.cross(Vec3::Y) * 0.6, chest, 0.1);
+        crate::impact::element_spark(chest, PARRY_TINT, 1.0);
+        starstep::strike(i, combat, player, &l.handle, l.pos, l.radius_m, Attack::StormParry);
     }
+    crate::sfx::play(crate::sfx::Sfx::Thunder(false), 0.2);
+    crate::rumble::pulse(0.5, 0.7, 0.2);
     crate::dodge::open_counter(false);
 }
+
+/// the parry's lightning (Storm Blade's)
+const PARRY_TINT: [f32; 3] = [0.55, 0.8, 1.0];
 
 /// A blocked blow: a small spark and clang at the head of the hammer in front of him (the blow
 /// itself may be too small to knock him back).
@@ -297,16 +374,31 @@ mod tests {
     fn b_just_before_the_blow_is_the_just_guard() {
         let mut g = Guard::default();
         g.press(100, 0.0);
-        assert_eq!(g.judge(105, true, false), Verdict::Just);
+        assert_eq!(g.judge(100 + JUST_TICKS, true, false), Verdict::Just);
         // (one a press: the next blow is a block)
-        assert_eq!(g.judge(106, true, false), Verdict::Block);
+        assert_eq!(g.judge(101 + JUST_TICKS, true, false), Verdict::Block);
         let mut g = Guard::default();
         g.press(100, 0.0);
-        assert_eq!(g.judge(106, true, false), Verdict::Block);
+        assert_eq!(g.judge(101 + JUST_TICKS, true, false), Verdict::Block);
         // (a new press, a new chance)
         g.release(126);
         g.press(200, 0.0);
         assert_eq!(g.judge(203, true, false), Verdict::Just);
+    }
+
+    #[test]
+    fn the_parry_skids_him_back_and_cuts_with_any_weapon() {
+        use crate::weapons::{CHOMP, FISTS, HAMMER, RANG, SWORD};
+        assert_eq!(parry_move(SWORD), crate::script::STORM_PARRY);
+        for w in [FISTS, HAMMER, RANG, CHOMP] {
+            assert_eq!(parry_move(w), crate::script::STORM_PARRY + 1);
+        }
+        // (thrown back, not forward: about 0.8 m over its first ticks; safe meanwhile)
+        let back: f32 = (0..PARRY_SWORD.len).map(|t| crate::script::eval(PARRY_SWORD.speed, t as f32, 0.0) / 30.0).sum();
+        assert!((-1.1..=-0.5).contains(&back), "{back}");
+        assert!(PARRY_SWORD.invulnerable.1 >= 8 && PARRY.blade_held == (0, 0));
+        assert!(crate::script::MOVES[crate::script::STORM_PARRY as usize].name == PARRY_SWORD.name);
+        assert!(crate::script::MOVES[crate::script::STORM_PARRY as usize + 1].name == PARRY.name);
     }
 
     #[test]

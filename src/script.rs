@@ -426,6 +426,8 @@ pub const ART: u16 = 84;
 pub const SPECIAL: u16 = 89;
 /// The dash strikes (X out of a dash, dashmoves.rs): this to + 3, in the same order
 pub const DASH_STRIKE: u16 = 94;
+/// The parry's counter-slash (guard.rs): this with the sword, + 1 with any other weapon
+pub const STORM_PARRY: u16 = 98;
 
 /// One of the Star Sword's moves.
 pub fn is_sword(id: u16) -> bool {
@@ -638,6 +640,8 @@ pub const MOVES: &[Move] = &[
     crate::dashmoves::STRIKES[1],
     crate::dashmoves::STRIKES[2],
     crate::dashmoves::STRIKES[3],
+    crate::guard::PARRY_SWORD,
+    crate::guard::PARRY,
 ];
 
 // ---- playing them ---------------------------------------------------------------------------
@@ -1209,10 +1213,10 @@ mod tests {
     #[test]
     fn every_id_has_its_move() {
         // (the last id of each table: indexing MOVES by an id with no data would panic)
-        for id in [ZEUS_THROW, SW_DRAW_AIR, FIST_DROPKICK, HAMMER_COMET, CHOMP_FRENZY, RANG_CATCH, SWAMP, SW_LEAP, SW_CALIBUR, SW_RICOCHET, SW_SHEATH, SW_TRICK, HAMMER_STUN, CHOMP_SLAM, CHOMP_HARPOON, CHOMP_YANK, SPECIAL + 4, DASH_STRIKE + 3] {
+        for id in [ZEUS_THROW, SW_DRAW_AIR, FIST_DROPKICK, HAMMER_COMET, CHOMP_FRENZY, RANG_CATCH, SWAMP, SW_LEAP, SW_CALIBUR, SW_RICOCHET, SW_SHEATH, SW_TRICK, HAMMER_STUN, CHOMP_SLAM, CHOMP_HARPOON, CHOMP_YANK, SPECIAL + 4, DASH_STRIKE + 3, STORM_PARRY + 1] {
             assert!((id as usize) < MOVES.len(), "{id}");
         }
-        assert_eq!(MOVES.len(), DASH_STRIKE as usize + 4);
+        assert_eq!(MOVES.len(), STORM_PARRY as usize + 2);
     }
 
     #[test]
