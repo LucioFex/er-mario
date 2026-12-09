@@ -463,6 +463,7 @@ pub unsafe fn install_anim_hook() {
 /// Our pose was overwritten (the head bone isn't where we put it): write it again.
 fn reassert() {
     reassert_remote();
+    reassert_copies();
     if !crate::ENABLED.load(std::sync::atomic::Ordering::Relaxed) || POSE.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
         return;
     }
@@ -560,6 +561,94 @@ fn reassert_remote() {
             write_pose(l, bones, pose, false, false, &[]);
         }
     }
+}
+
+/// The cutscenes' copies of the player in Mario's set (cutscene.rs): each one's layout and bone
+/// map, and its last written pose (put back when the cutscene's animation overwrites it, like the
+/// partners').
+type CopyLast = (usize, PoseLayout, [usize; PARTS], [f32; 3], [PartPose; PARTS]);
+static COPY_LAST: Mutex<Vec<CopyLast>> = Mutex::new(Vec::new());
+static COPY_LAYOUTS: Mutex<Vec<(usize, Option<(usize, PoseLayout)>)>> = Mutex::new(Vec::new());
+static COPY_BONES: Mutex<Vec<(usize, Option<[usize; PARTS]>)>> = Mutex::new(Vec::new());
+/// a copy's pelvis farther than this from its origin (m) is not walking: not followed
+const COPY_FOLLOW_MOST: f32 = 4.0;
+
+/// Writes Mario's pose (character space) into a cutscene's copy of the player: the cutscene walks
+/// it about by its pelvis (the parent of Mario's pelvis bone), so Mario goes along flat with it.
+pub fn apply_copy(chr: usize, pose: &[PartPose; PARTS]) {
+    let raw = |a: usize| unsafe { *(a as *const usize) };
+    let layout = {
+        let mut slots = COPY_LAYOUTS.lock().unwrap_or_else(|e| e.into_inner());
+        if !slots.iter().any(|s| s.0 == chr) {
+            if slots.len() >= 8 {
+                slots.remove(0);
+            }
+            slots.push((chr, None));
+        }
+        let Some(slot) = slots.iter_mut().find(|s| s.0 == chr) else { return };
+        pose_layout_in(chr, raw, &mut slot.1)
+    };
+    let Some(layout) = layout else { return };
+    let bones = {
+        let mut maps = COPY_BONES.lock().unwrap_or_else(|e| e.into_inner());
+        match maps.iter().find(|m| m.0 == layout.skeleton) {
+            Some(m) => m.1,
+            None => {
+                let b = map_bones(layout.skeleton).map(|m| m.bones);
+                if maps.len() >= 8 {
+                    maps.remove(0);
+                }
+                maps.push((layout.skeleton, b));
+                b
+            }
+        }
+    };
+    let Some(bones) = bones else { return };
+    // (the pelvis's parent is never one of ours: its model pose is the cutscene's)
+    let root = (bones[1] < layout.count).then(|| unsafe { *((layout.parents + bones[1] * 2) as *const i16) }).filter(|&p| p >= 0 && (p as usize) < layout.count);
+    let off = root
+        .map(|r| Vec3::from(unsafe { *((layout.model + r as usize * 0x30) as *const [f32; 3]) }).with_y(0.0))
+        .filter(|o| o.is_finite() && o.length() < COPY_FOLLOW_MOST)
+        .unwrap_or(Vec3::ZERO);
+    let pose = pose.map(|p| PartPose { pos: p.pos + off, ..p });
+    if let Some(head) = write_pose(&layout, &bones, &pose, false, false, &[]) {
+        let mut last = COPY_LAST.lock().unwrap_or_else(|e| e.into_inner());
+        let entry = (chr, layout, bones, head, pose);
+        match last.iter_mut().find(|e| e.0 == chr) {
+            Some(e) => *e = entry,
+            None => {
+                if last.len() >= 4 {
+                    last.remove(0);
+                }
+                last.push(entry);
+            }
+        }
+    }
+}
+
+/// The animation workers: each copy's pose back where the cutscene's animation overwrote it.
+fn reassert_copies() {
+    let Ok(list) = COPY_LAST.try_lock() else { return };
+    if list.is_empty() {
+        return;
+    }
+    let raw = |a: usize| unsafe { *(a as *const usize) };
+    for (chr, l, bones, want, pose) in list.iter() {
+        let b = bones[HEAD];
+        // (only a copy still there this frame, with the same pose buffers)
+        if b >= l.count || !crate::cutscene::is_live(*chr) || raw(chr + 0x398) != l.imp || raw(l.imp + 0x60) != l.model {
+            continue;
+        }
+        let now = unsafe { *((l.model + b * 0x30) as *const [f32; 3]) };
+        if Vec3::from(now).distance(Vec3::from(*want)) > 1e-4 {
+            write_pose(l, bones, pose, false, false, &[]);
+        }
+    }
+}
+
+/// No copies any more (the cutscene is over).
+pub fn clear_copies() {
+    COPY_LAST.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
 /// Partners' poses no more (out of a session, out of Mario mode).

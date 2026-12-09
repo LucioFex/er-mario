@@ -31,6 +31,7 @@ mod colossus;
 mod combat;
 mod combo;
 mod coop;
+mod cutscene;
 mod critical;
 mod dodge;
 mod element;
@@ -1651,6 +1652,8 @@ fn pose_task() {
     squish::apply();
     let Some(player) = (unsafe { WorldChrMan::instance() }).ok().and_then(|w| w.main_player.as_ref()) else { return };
     engine_mario::apply(&player.chr_ins as *const _ as usize);
+    // (a cutscene's copy of him: cutscene.rs)
+    cutscene::apply();
     yoshi::apply();
 }
 
@@ -1698,6 +1701,8 @@ fn pose_task_late() {
     squish::apply();
     let Some(player) = (unsafe { WorldChrMan::instance() }).ok().and_then(|w| w.main_player.as_ref()) else { return };
     engine_mario::apply(&player.chr_ins as *const _ as usize);
+    // (a cutscene's copy of him: cutscene.rs)
+    cutscene::apply();
     yoshi::apply();
 }
 
@@ -4865,7 +4870,7 @@ fn frame(data: &FD4TaskData) {
         let guard_touched = m.moves.guard_touched();
         // the enemies' bodies he can't walk through (bodies.rs), unless he's in something that
         // goes through them (Mega, the Star, the kart, a mount, the cannon, the rope, the web)
-        let body_list = if !m.dead
+        let bodies_on = !m.dead
             && !mega::active()
             && !starpower::active()
             && !karting::holds()
@@ -4876,11 +4881,8 @@ fn frame(data: &FD4TaskData) {
             && yoshi::ridden().is_none()
             && !RIDING.load(Ordering::Relaxed)
             && !FOLLOWING.load(Ordering::Relaxed)
-        {
-            bodies::of(&targets)
-        } else {
-            Vec::new()
-        };
+            && !grab::just_released();
+        let body_list = if bodies_on { bodies::of(&targets) } else { Vec::new() };
         let slam_grip = if weapon_on == weapons::CHOMP { chompslam::grip(m.state.position, m.state.face_angle, m.origin, m.ticks) } else { None };
         let (foot_pos, foot_face, foot_k) = (m.state.position, m.state.face_angle, scale());
         let mesh_drawn = EZ_MARIO.load(Ordering::Relaxed) || DEBUG_DRAW.load(Ordering::Relaxed);
@@ -5038,9 +5040,12 @@ fn frame(data: &FD4TaskData) {
             // out of the enemies' bodies he's sunk into (bodies.rs): flat, never into a wall (SM64's
             // own walls have the last word), never up onto something he couldn't step on; off a
             // ledge if that's where a boss shoves him (the parts are relative: they go along)
-            if !body_list.is_empty() && !bodies::passes(state.action) {
+            // (back from a grab, a throw, a dodge: eased in, bodies::engage)
+            // (no enemy near is no reason to ease in: only what took him out of their way)
+            let most = bodies::engage(bodies_on && !bodies::passes(state.action));
+            if most > 0.0 && !body_list.is_empty() {
                 let air = state.action & 0x800 != 0;
-                if let Some(d) = bodies::push(glam::Vec3::from(state.position), state.face_angle, air, &body_list) {
+                if let Some(d) = bodies::push(glam::Vec3::from(state.position), state.face_angle, air, &body_list, most) {
                     let [x0, y0, z0] = state.position;
                     let (mut x, mut y, mut z) = (x0 + d.x, y0, z0 + d.y);
                     unsafe { sm64::sm64_surface_find_wall_collision(&mut x, &mut y, &mut z, 60.0, 50.0) };
@@ -5778,6 +5783,8 @@ fn frame(data: &FD4TaskData) {
         }
     }
     CUTSCENE_HIDE.store(cutscene, Ordering::Relaxed);
+    // the cutscene's own copy of him, dressed as Mario: posed as Mario (cutscene.rs)
+    cutscene::scan(cutscene);
     // (see-through with the Vanish cap)
     static SHIMMER: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     let vanish = caps::VANISH_OPACITY * (1.0 + 0.3 * (SHIMMER.get_or_init(std::time::Instant::now).elapsed().as_secs_f32() * 6.0).sin());
@@ -6396,6 +6403,10 @@ fn frame(data: &FD4TaskData) {
         _ => None,
     }
 ;
+    // (his idle, for the cutscenes' copies of him: cutscene.rs)
+    if let Some(p) = *engine_mario::POSE.lock().unwrap_or_else(|e| e.into_inner()) {
+        cutscene::note_pose(&p, m.state.action);
+    }
     // the kart's parts on the legs piece's bones (karting.rs), between the same two ticks
     karting::model_pose(alpha, q, glam::Vec3::new(pos.0, pos.1, pos.2));
 

@@ -18,6 +18,11 @@ pub const MARIO_R: f32 = 34.0;
 const MARIO_H: f32 = 150.0;
 /// at most this far out a tick (units: ~12 m/s at 30 Hz), all bodies together
 pub const MOST: f32 = 40.0;
+/// coming back to it (out of a grab, a throw, a knockdown, a dodge...): the push grows from a
+/// share of `MOST` to all of it over these ticks, so a body he was dropped in eases him out instead
+/// of dragging him
+const EASE_TICKS: f32 = 15.0;
+const EASE_FROM: f32 = 0.15;
 /// under this he's left inside (units): no shimmer at the edge
 const SLOP: f32 = 1.5;
 /// in the air, a body's top band this deep (units) is a stomp's, not a wall
@@ -47,7 +52,7 @@ pub fn solid_radius(r: f32) -> f32 {
 /// How far (flat, SM64 x and z) Mario at `mario` moves out of `bodies` this tick, if at all.
 /// `face`: his facing (SM64 radians), the way back out of a body he's right in the middle of;
 /// `air`: off the ground.
-pub fn push(mario: Vec3, face: f32, air: bool, bodies: &[Body]) -> Option<Vec2> {
+pub fn push(mario: Vec3, face: f32, air: bool, bodies: &[Body], most: f32) -> Option<Vec2> {
     let me = Vec2::new(mario.x, mario.z);
     let mut out = Vec2::ZERO;
     for b in bodies {
@@ -67,7 +72,23 @@ pub fn push(mario: Vec3, face: f32, air: bool, bodies: &[Body]) -> Option<Vec2> 
         let dir = if len > 1.0 { d / len } else { -Vec2::new(face.sin(), face.cos()) };
         out += dir * gap;
     }
-    (out.length() > SLOP).then(|| out.clamp_length_max(MOST))
+    (out.length() > SLOP).then(|| out.clamp_length_max(most))
+}
+
+/// How far he may be pushed this tick: `ticks` since bodies last stopped holding him (0: just now).
+pub fn most_after(ticks: u32) -> f32 {
+    MOST * (ticks as f32 / EASE_TICKS).clamp(EASE_FROM, 1.0)
+}
+
+/// SM64 worker, every tick: whether bodies hold him now; how far they may push him (most_after).
+pub fn engage(on: bool) -> f32 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static TICKS: AtomicU32 = AtomicU32::new(0);
+    if !on {
+        TICKS.store(0, Ordering::Relaxed);
+        return 0.0;
+    }
+    most_after(TICKS.fetch_add(1, Ordering::Relaxed).saturating_add(1))
 }
 
 /// The bodies of `targets` Mario collides with: enemies (not props, friends or allies) on their
@@ -87,8 +108,10 @@ pub fn of(targets: &[crate::combat::Target]) -> Vec<Body> {
 pub fn passes(action: u32) -> bool {
     use crate::moves;
     const ACT_FLAG_INTANGIBLE: u32 = 0x0000_1000;
+    // (knocked back, knocked down, thrown: SM64's hurt actions, and the dodges)
+    const ACT_FLAG_INVULNERABLE: u32 = 0x0002_0000;
     const ACT_GROUP_CUTSCENE: u32 = 0x0000_0100;
-    action & ACT_FLAG_INTANGIBLE != 0
+    action & (ACT_FLAG_INTANGIBLE | ACT_FLAG_INVULNERABLE) != 0
         || action & 0x1C0 == ACT_GROUP_CUTSCENE
         || moves::untouchable(action)
         || matches!(
@@ -107,7 +130,7 @@ mod tests {
 
     #[test]
     fn walked_into_he_slides_out() {
-        let p = push(Vec3::new(60.0, 0.0, 0.0), 0.0, false, &[knight(0.0, 0.0)]).unwrap();
+        let p = push(Vec3::new(60.0, 0.0, 0.0), 0.0, false, &[knight(0.0, 0.0)], MOST).unwrap();
         assert!(p.x > 0.0 && p.y.abs() < 1e-3);
         // just out: at its edge
         assert!((60.0 + p.x - (50.0 + MARIO_R)).abs() < 1e-3);
@@ -115,34 +138,44 @@ mod tests {
 
     #[test]
     fn apart_nothing() {
-        assert!(push(Vec3::new(200.0, 0.0, 0.0), 0.0, false, &[knight(0.0, 0.0)]).is_none());
+        assert!(push(Vec3::new(200.0, 0.0, 0.0), 0.0, false, &[knight(0.0, 0.0)], MOST).is_none());
         // touching, within the slop
-        assert!(push(Vec3::new(50.0 + MARIO_R - 1.0, 0.0, 0.0), 0.0, false, &[knight(0.0, 0.0)]).is_none());
+        assert!(push(Vec3::new(50.0 + MARIO_R - 1.0, 0.0, 0.0), 0.0, false, &[knight(0.0, 0.0)], MOST).is_none());
     }
 
     #[test]
     fn a_boss_on_top_of_him_shoves_at_most_a_step() {
         let boss = Body { feet: Vec3::ZERO, r: 300.0, h: 800.0 };
-        let p = push(Vec3::new(10.0, 0.0, 0.0), 0.0, false, &[boss]).unwrap();
+        let p = push(Vec3::new(10.0, 0.0, 0.0), 0.0, false, &[boss], MOST).unwrap();
         assert!((p.length() - MOST).abs() < 1e-3 && p.x > 0.0);
     }
 
     #[test]
     fn in_its_very_middle_he_backs_out_the_way_he_came() {
         // facing +z (SM64 face angle 0): out toward -z
-        let p = push(Vec3::new(0.0, 0.0, 0.0), 0.0, false, &[knight(0.0, 0.0)]).unwrap();
+        let p = push(Vec3::new(0.0, 0.0, 0.0), 0.0, false, &[knight(0.0, 0.0)], MOST).unwrap();
         assert!(p.y < 0.0 && p.x.abs() < 1e-3);
     }
 
     #[test]
     fn coming_down_on_a_head_is_a_stomp_not_a_wall() {
         let k = knight(0.0, 0.0);
-        assert!(push(Vec3::new(20.0, 150.0, 0.0), 0.0, true, &[k]).is_none());
+        assert!(push(Vec3::new(20.0, 150.0, 0.0), 0.0, true, &[k], MOST).is_none());
         // lower down its side, in the air: pushed off
-        assert!(push(Vec3::new(20.0, 60.0, 0.0), 0.0, true, &[k]).is_some());
+        assert!(push(Vec3::new(20.0, 60.0, 0.0), 0.0, true, &[k], MOST).is_some());
         // on another floor
-        assert!(push(Vec3::new(20.0, 400.0, 0.0), 0.0, false, &[k]).is_none());
-        assert!(push(Vec3::new(20.0, -300.0, 0.0), 0.0, false, &[k]).is_none());
+        assert!(push(Vec3::new(20.0, 400.0, 0.0), 0.0, false, &[k], MOST).is_none());
+        assert!(push(Vec3::new(20.0, -300.0, 0.0), 0.0, false, &[k], MOST).is_none());
+    }
+
+    #[test]
+    fn back_from_a_grab_he_is_eased_out() {
+        assert!((most_after(0) - MOST * EASE_FROM).abs() < 1e-4);
+        assert!(most_after(5) < most_after(10));
+        assert_eq!(most_after(100), MOST);
+        let boss = Body { feet: Vec3::ZERO, r: 300.0, h: 800.0 };
+        let p = push(Vec3::new(10.0, 0.0, 0.0), 0.0, false, &[boss], most_after(0)).unwrap();
+        assert!(p.length() <= MOST * EASE_FROM + 1e-4);
     }
 
     #[test]
@@ -154,7 +187,7 @@ mod tests {
 
     #[test]
     fn between_two_he_is_squeezed_out_sideways() {
-        let p = push(Vec3::new(0.0, 0.0, 10.0), 0.0, false, &[knight(-60.0, 0.0), knight(60.0, 0.0)]).unwrap();
+        let p = push(Vec3::new(0.0, 0.0, 10.0), 0.0, false, &[knight(-60.0, 0.0), knight(60.0, 0.0)], MOST).unwrap();
         assert!(p.x.abs() < 1e-3 && p.y > 0.0);
     }
 }
