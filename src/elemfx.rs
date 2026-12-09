@@ -96,7 +96,7 @@ fn cube(look: &mut Look, c: Vec3, half: f32, rot: Quat, eye: Vec3, col: &dyn Fn(
 const DIAMOND_FACES: [[usize; 3]; 8] = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]];
 
 /// A crystal of ice: a long diamond (`size` its length) along `up`, turned about it by `spin`.
-fn crystal(look: &mut Look, c: Vec3, size: f32, up: Vec3, spin: f32, eye: Vec3, alpha: f32) {
+pub(crate) fn crystal(look: &mut Look, c: Vec3, size: f32, up: Vec3, spin: f32, eye: Vec3, alpha: f32) {
     let up = up.normalize_or(Vec3::Y);
     let rot = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(spin);
     let w = size * 0.28;
@@ -109,7 +109,7 @@ fn crystal(look: &mut Look, c: Vec3, size: f32, up: Vec3, spin: f32, eye: Vec3, 
 }
 
 /// A shard of ice: a small wedge of four faces.
-fn shard(look: &mut Look, c: Vec3, size: f32, rot: Quat, eye: Vec3, alpha: f32) {
+pub(crate) fn shard(look: &mut Look, c: Vec3, size: f32, rot: Quat, eye: Vec3, alpha: f32) {
     let corners = [Vec3::new(0.0, size, 0.0), Vec3::new(size * 0.5, -size * 0.3, size * 0.2), Vec3::new(-size * 0.45, -size * 0.3, size * 0.3), Vec3::new(0.0, -size * 0.25, -size * 0.5)].map(|p| rot * p);
     let light = LIGHT.normalize();
     body(look, c, &corners, &[[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]], eye, &|n, facing| {
@@ -147,7 +147,7 @@ fn blob(look: &mut Look, c: Vec3, r: f32, rings: usize, slices: usize, eye: Vec3
 }
 
 /// A little bubble: a clear ball with a shine.
-fn bubble(look: &mut Look, c: Vec3, r: f32, eye: Vec3, tint: [f32; 3], alpha: f32) {
+pub(crate) fn bubble(look: &mut Look, c: Vec3, r: f32, eye: Vec3, tint: [f32; 3], alpha: f32) {
     if alpha < 0.02 || r < 0.004 {
         return;
     }

@@ -19,6 +19,7 @@ const AIR_KICK: i32 = 0x4F;
 const GENERAL_LAND: i32 = 0x57;
 const GRAB_HEAVY_OBJECT: i32 = 0x59;
 const HEAVY_THROW: i32 = 0xB9;
+const GROUND_POUND: i32 = 0x3D;
 
 /// (SM64's: the soft ones at that volume, the voice at his body)
 const SWISH: u32 = 0x305C_0081;
@@ -28,6 +29,7 @@ const HOO: u32 = 0x241F_8081;
 const WAH: u32 = 0x2424_8081;
 const HEAVY_LANDING: u32 = 0x0460_8081;
 const CHOMP_BITE: u32 = 0x3039_0081;
+const THUNDER: u32 = 0x300C_8081;
 
 const fn w(from: u16, to: u16, shape: Shape, attack: Attack, fx: u32) -> Window {
     Window { from, to, shape, attack, fx, ground: false }
@@ -350,6 +352,10 @@ const INFERNO_NOVA: Move = Move {
     name: "Inferno Nova",
     len: 105,
     clips: &[still(0, FIRST_PUNCH)],
+    // (lifted off the ground by the fire, floating there, turning slowly in its vortex)
+    vel_y: &[(0, 24.0)],
+    hold: (5, 105),
+    turn: &[k(0, 0.0, Linear), k(10, 7.0, InOut), k(105, 7.0, Linear)],
     twist: &[k(0, 0.0, InOut), k(16, 6.0, InOut), k(32, -6.0, InOut), k(48, 6.0, InOut), k(64, -6.0, InOut), k(80, 6.0, InOut), k(96, -6.0, InOut), k(105, 0.0, InOut)],
     pitch: &[k(0, 0.0, Linear), k(10, -10.0, Out), k(105, -10.0, Linear)],
     squash: &[k(0, 1.0, InOut), k(8, 0.9, InOut), k(16, 1.1, InOut), k(24, 0.9, InOut), k(32, 1.1, InOut), k(40, 0.9, InOut), k(48, 1.1, InOut), k(56, 0.9, InOut), k(64, 1.1, InOut), k(72, 0.9, InOut), k(80, 1.1, InOut), k(88, 0.9, InOut), k(96, 1.1, InOut), k(104, 0.9, InOut), k(105, 1.0, InOut)],
@@ -368,6 +374,9 @@ const STORM_CROWN: Move = Move {
     name: "Storm Crown",
     len: 105,
     clips: &[still(0, FIRST_PUNCH)],
+    // (risen into the storm, the blade up to its cloud)
+    vel_y: &[(0, 20.0)],
+    hold: (4, 105),
     twist: &[k(0, 0.0, InOut), k(4, 3.0, InOut), k(8, -3.0, InOut), k(12, 0.0, InOut), k(16, 3.0, InOut), k(20, -3.0, InOut), k(24, 0.0, InOut), k(28, 3.0, InOut), k(32, -3.0, InOut), k(36, 0.0, InOut), k(40, 3.0, InOut), k(44, -3.0, InOut), k(48, 0.0, InOut), k(52, 3.0, InOut), k(56, -3.0, InOut), k(60, 0.0, InOut), k(64, 3.0, InOut), k(68, -3.0, InOut), k(72, 0.0, InOut), k(76, 3.0, InOut), k(80, -3.0, InOut), k(84, 0.0, InOut), k(88, 3.0, InOut), k(92, -3.0, InOut), k(96, 0.0, InOut), k(100, 3.0, InOut), k(104, -3.0, InOut), k(105, 0.0, InOut)],
     pitch: &[k(0, 0.0, Linear), k(10, -6.0, Out), k(105, -6.0, Linear)],
     squash: &[k(0, 1.0, Linear), k(10, 1.06, Out), k(105, 1.06, Linear)],
@@ -448,6 +457,129 @@ const TOXIC_TEMPEST: Move = Move {
     ..BASE
 };
 
+// ---- the Specials' releases (their end: specials.rs RELEASE_AT is each one's impact) -----------
+// Untouchable throughout, cut only once it's down (a dash or a jump).
+
+const fn release_cut(from: u16) -> Cancel {
+    Cancel { into: DASH | JUMP, from, on_hit: from }
+}
+
+/// Fists: Inferno Nova's dive. From the air, fists first into the ground (impact at 5).
+const NOVA_DIVE: Move = Move {
+    name: "Inferno Nova (release)",
+    len: 30,
+    clips: &[clip(0, GROUND_POUND), clip(6, GENERAL_LAND)],
+    vel_y: &[(0, -45.0)],
+    pitch: &[k(0, -10.0, Linear), k(4, 28.0, In), k(12, 10.0, Out), k(26, 0.0, InOut)],
+    squash: &[k(0, 1.0, Linear), k(4, 1.22, In), k(6, 0.7, Out), k(16, 1.0, InOut)],
+    dip: &[k(0, 0.0, Linear), k(5, 18.0, In), k(22, 0.0, InOut)],
+    reach: &[k(0, 1.0, Linear), k(8, 1.0, Linear), k(24, 0.2, InOut)],
+    reach_pitch: -55.0,
+    cancels: &[release_cut(22)],
+    sounds: &[(0, WAH, 0.0), (5, HEAVY_LANDING, 0.6)],
+    fx: &[(5, FX_SLAM)],
+    locked: (0, 22),
+    invulnerable: (0, 30),
+    ..BASE
+};
+
+/// Sword: Storm Crown's judgement. The blade up in the storm, then down in one cut to the ground as
+/// he drops with it (the cut lands at 8, the sky's bolt on him).
+const CROWN_CUT: Move = Move {
+    name: "Storm Crown (release)",
+    len: 32,
+    clips: &[still(0, FIRST_PUNCH), clip(7, SECOND_PUNCH), clip(12, GENERAL_LAND)],
+    vel_y: &[(4, -40.0)],
+    pitch: &[k(0, -6.0, Linear), k(5, -14.0, Out), k(9, 26.0, In), k(20, 8.0, Out), k(30, 0.0, InOut)],
+    squash: &[k(0, 1.06, Linear), k(5, 1.16, Out), k(9, 0.78, In), k(20, 1.0, InOut)],
+    dip: &[k(0, 0.0, Linear), k(9, 16.0, In), k(26, 0.0, InOut)],
+    reach: &[k(0, 1.0, Linear), k(26, 1.0, Linear), k(31, 0.4, InOut)],
+    reach_pitch: 40.0,
+    blade_yaw: &[k(0, 0.0, Linear)],
+    blade_pitch: &[k(0, 92.0, Linear), k(5, 112.0, Out), k(9, -35.0, In), k(24, -35.0, Linear), k(31, -15.0, InOut)],
+    blade_held: (0, 32),
+    cancels: &[release_cut(24)],
+    sounds: &[(0, HOO, 0.0), (6, SWING_HEAVY, 0.55), (8, THUNDER, 0.3)],
+    fx: &[(8, FX_ZAP)],
+    locked: (0, 24),
+    invulnerable: (0, 32),
+    ..BASE
+};
+
+/// Hammer: Glacial Quake's last blow. A hop with the hammer grown huge, hauled overhead and brought
+/// down with everything (slam at 13).
+const QUAKE_SLAM: Move = Move {
+    name: "Glacial Quake (release)",
+    len: 36,
+    clips: &[still(0, FIRST_PUNCH), clip(9, SECOND_PUNCH), clip(14, GENERAL_LAND)],
+    vel_y: &[(2, 18.0)],
+    pitch: &[k(0, 0.0, Linear), k(9, -12.0, Out), k(13, 26.0, In), k(28, 0.0, InOut)],
+    squash: &[k(0, 0.9, Linear), k(3, 1.12, Out), k(9, 1.1, Linear), k(13, 0.78, In), k(24, 1.0, InOut)],
+    dip: &[k(0, 10.0, Linear), k(3, 0.0, Out), k(13, 18.0, In), k(30, 0.0, InOut)],
+    reach: &[k(0, 1.0, Linear), k(30, 1.0, Linear), k(35, 0.5, InOut)],
+    reach_pitch: 50.0,
+    blade_yaw: &[k(0, 0.0, Linear)],
+    blade_pitch: &[k(0, -20.0, Linear), k(9, 150.0, Out), k(13, -45.0, In), k(30, -40.0, Linear), k(35, 20.0, InOut)],
+    blade_held: (0, 36),
+    weapon_scale: &[k(0, 1.6, Linear), k(8, 2.5, Out), k(28, 2.5, Linear), k(35, 1.0, InOut)],
+    cancels: &[release_cut(28)],
+    sounds: &[(0, WAH, 0.0), (9, SWISH, 0.5), (13, HEAVY_LANDING, 0.6)],
+    fx: &[(13, FX_QUAKE)],
+    locked: (0, 28),
+    invulnerable: (0, 36),
+    ..BASE
+};
+
+/// Chain Chomp: Cyclone of Chaos's crash. A last whirl swinging it high, then the Chomp hurled
+/// down in front of him (the crash at 14).
+const CYCLONE_CRASH: Move = Move {
+    name: "Cyclone of Chaos (release)",
+    len: 34,
+    clips: &[still(0, FIRST_PUNCH), clip(12, HEAVY_THROW), clip(22, GENERAL_LAND)],
+    turn: &[k(0, 40.0, Linear), k(10, 40.0, Linear), k(12, 0.0, Out)],
+    pitch: &[k(0, 6.0, Linear), k(10, -12.0, Out), k(14, 22.0, In), k(28, 0.0, InOut)],
+    squash: &[k(0, 1.0, Linear), k(10, 1.1, Out), k(14, 0.84, In), k(24, 1.0, InOut)],
+    dip: &[k(0, 0.0, Linear), k(14, 12.0, In), k(28, 0.0, InOut)],
+    reach: &[k(0, 0.9, Linear), k(28, 1.0, Linear), k(33, 0.4, InOut)],
+    reach_pitch: 60.0,
+    blade_yaw: &[k(0, 90.0, Linear), k(10, 90.0, Linear), k(14, 0.0, Out)],
+    blade_pitch: &[k(0, 0.0, Linear)],
+    blade_held: (0, 34),
+    out: &[k(0, 280.0, Linear), k(10, 320.0, Out), k(14, 520.0, Out), k(26, 520.0, Linear), k(33, 150.0, InOut)],
+    up: &[k(0, 60.0, Linear), k(8, 280.0, Out), k(14, 0.0, In), k(26, 0.0, Linear), k(33, 60.0, InOut)],
+    bite: &[k(0, 1.0, Linear), k(12, 1.0, Linear), k(14, 0.0, In), k(30, 0.2, InOut)],
+    cancels: &[release_cut(26)],
+    sounds: &[(0, HOO, 0.0), (6, CHOMP_BITE, 0.4), (12, SWISH, 0.5), (14, HEAVY_LANDING, 0.6)],
+    fx: &[(14, FX_SLAM)],
+    locked: (0, 26),
+    invulnerable: (0, 34),
+    ..BASE
+};
+
+/// Boomerang: Toxic Tempest's burst. Curled in, then flung open, arms wide, popping up off the
+/// ground as the storm breaks (at 5).
+const TEMPEST_BURST: Move = Move {
+    name: "Toxic Tempest (release)",
+    len: 28,
+    clips: &[still(0, FIRST_PUNCH_FAST), clip(4, SECOND_PUNCH_FAST), clip(16, GENERAL_LAND)],
+    turn: &[k(0, 40.0, Linear), k(8, 0.0, Out)],
+    vel_y: &[(4, 20.0)],
+    pitch: &[k(0, 10.0, Linear), k(4, -16.0, Out), k(18, 0.0, InOut)],
+    squash: &[k(0, 0.82, Linear), k(4, 1.22, Out), k(12, 1.0, InOut)],
+    dip: &[k(0, 12.0, Linear), k(4, 0.0, Out)],
+    reach: &[k(0, 0.2, Linear), k(4, 1.0, Out), k(20, 1.0, Linear), k(27, 0.3, InOut)],
+    reach_pitch: 35.0,
+    cancels: &[release_cut(20)],
+    sounds: &[(0, UH, 0.0), (4, YAH, 0.0), (5, SWISH, 0.5)],
+    fx: &[(5, FX_BANG)],
+    locked: (0, 20),
+    invulnerable: (0, 28),
+    ..BASE
+};
+
+/// Fists, sword, hammer, Chain Chomp, boomerang.
+pub const RELEASES: [Move; 5] = [NOVA_DIVE, CROWN_CUT, QUAKE_SLAM, CYCLONE_CRASH, TEMPEST_BURST];
+
 /// Fists, sword, hammer, Chain Chomp, boomerang.
 pub const SPECIALS: [Move; 5] = [INFERNO_NOVA, STORM_CROWN, GLACIAL_QUAKE, CYCLONE_OF_CHAOS, TOXIC_TEMPEST];
 
@@ -461,6 +593,17 @@ mod tests {
             assert!((18..=30).contains(&m.len), "{}", m.name);
             assert!(m.windows.first().is_some_and(|w| w.from <= 8), "{}", m.name);
             assert!(m.cancels.iter().any(|c| c.into & NEXT != 0 && c.from.min(c.on_hit) <= 14), "{}", m.name);
+        }
+    }
+
+    #[test]
+    fn the_releases_land_where_specials_burst_and_stay_untouchable() {
+        // (specials.rs RELEASE_AT: the ticks their impacts land on)
+        for (m, at) in RELEASES.iter().zip([5u16, 8, 13, 14, 5]) {
+            assert!(m.windows.is_empty(), "{}", m.name);
+            assert_eq!(m.invulnerable, (0, m.len), "{}", m.name);
+            assert!(at + 6 < m.len && m.locked.1 > at, "{}", m.name);
+            assert!(m.fx.iter().any(|f| f.0 == at), "{}", m.name);
         }
     }
 

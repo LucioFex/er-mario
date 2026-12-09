@@ -92,6 +92,7 @@ mod revive;
 mod script;
 mod sfx;
 mod sm64;
+mod specialfx;
 mod specials;
 mod squish;
 mod starpower;
@@ -4168,9 +4169,10 @@ fn frame(data: &FD4TaskData) {
             let fresh = special_b;
             let feet = to_er(m.origin, m.state.position);
             let playing = script::is_script(m.state.action);
-            if specials::tick(fresh, glam::Vec3::new(feet.0, feet.1, feet.2), playing, m.origin, m.ticks, &mut m.combat, &player_ref.chr_ins) && playing {
+            // (its gathering over: his release move, its last burst landing on its impact)
+            if let Some(id) = specials::tick(fresh, glam::Vec3::new(feet.0, feet.1, feet.2), playing, m.origin, m.ticks, &mut m.combat, &player_ref.chr_ins) {
                 let air = m.state.action & 0x800 != 0;
-                m.moves.queue(moves::Request::Action(if air { moves::ACT_FREEFALL } else { moves::ACT_IDLE }, 0), m.ticks);
+                m.moves.queue(moves::Request::Script { id, air, yaw: None }, m.ticks);
             }
             b_dash = false;
         }
@@ -5757,9 +5759,15 @@ fn frame(data: &FD4TaskData) {
         if let Some((_, y)) = m.no_ground_since.as_mut() {
             *y -= my;
         }
-        // moving objects live in SM64 coordinates: rebuild them in the new frame (moving them there
-        // would drag Mario along ~40 m, since SM64 carries whoever stands on a platform)
-        m.moving.clear(&mut m.havok);
+        // moving objects live in SM64 coordinates: a warp builds them again where he lands; walking
+        // on, they stay and go to their new places next tick (libsm64 doesn't carry Mario over a
+        // platform's jump that big: platform_displacement.c). Built again, a lift's rider stood on a
+        // static copy for a couple of ticks, and a fast one going down left him behind.
+        if warp {
+            m.moving.clear(&mut m.havok);
+        } else {
+            m.moving.recentred();
+        }
         // (the fireballs fly in SM64's places: they go with it)
         m.fire.recentre([mx, my, mz]);
         m.origin = [here.0, here.1, here.2];

@@ -637,9 +637,10 @@ static BAG_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instan
 /// the blows' star bursts, the dash, the hammer's and the Chain Chomp's ribbons and the chain's
 /// sparks, rings on the ground, stars and coins flying off the blows. `bodies`: spheres the 3D
 /// tongue and eggs are hidden behind.
-fn draw_fx(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], size: [f32; 2], fx: &crate::fx::WorldFx, bodies: &[(Vec3, f32)]) {
-    // Mario's fireball: the charge at his hand, the shots, their bursts, the lava pools
-    draw_fire(dl, textures, size, &fx.fire, &fx.rubble, &fx.bolts);
+fn draw_fx(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], size: [f32; 2], fx: &crate::fx::WorldFx, bodies: &[(Vec3, f32)], ours: bool) {
+    // Mario's fireball: the charge at his hand, the shots, their bursts, the lava pools (and ours:
+    // the Special's looks, specialfx.rs)
+    draw_fire(dl, textures, size, &fx.fire, &fx.rubble, &fx.bolts, ours);
 
     // the hammer's thrown small ones (volley.rs): a wooden handle and an iron head across it,
     // turning end over end along their flight
@@ -1391,8 +1392,9 @@ thread_local! {
 /// The fireballs (flame.rs's looks): 3D faces cut at the camera's near plane (a sun at arm's
 /// length isn't lost, nor flattened) and SM64's sprites, all drawn far to near together; the
 /// screen warming as a big one fills it, all fire inside one.
-fn draw_fire(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], size: [f32; 2], fire: &crate::fx::FireFx, rubble: &[crate::fx::Rock], bolts: &[crate::fx::Bolt]) {
-    if fire.is_empty() && rubble.is_empty() && bolts.is_empty() {
+fn draw_fire(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], size: [f32; 2], fire: &crate::fx::FireFx, rubble: &[crate::fx::Rock], bolts: &[crate::fx::Bolt], ours: bool) {
+    let special = ours && crate::specials::snap().is_some();
+    if fire.is_empty() && rubble.is_empty() && bolts.is_empty() && !special {
         return;
     }
     let Some(view) = View::now(size) else { return };
@@ -1407,6 +1409,9 @@ fn draw_fire(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], siz
         let eye = crate::flame::Eye { pos: view.eye, px: view.px, screen: size[1] };
         for b in bolts {
             crate::elemfx::bolt(look, b, &eye);
+        }
+        if special {
+            crate::specialfx::build(look, &eye, crate::flame::clock());
         }
         // (the light on the ground first, under all the rest)
         let under = look.under.len();
@@ -1796,9 +1801,9 @@ impl ImguiRenderLoop for Overlay {
         // Mario's effects in the world (fx.rs), and each co-op partner's around where they're shown
         {
             let fx = crate::fx::WorldFx::local();
-            draw_fx(&dl, textures, size, &fx, &crate::ride::sprites().bodies);
+            draw_fx(&dl, textures, size, &fx, &crate::ride::sprites().bodies, true);
             for partner in crate::coop::partner_fx() {
-                draw_fx(&dl, textures, size, &partner, &[]);
+                draw_fx(&dl, textures, size, &partner, &[], false);
             }
             draw_colossus(&dl, textures, size);
             draw_odm(&dl, size);

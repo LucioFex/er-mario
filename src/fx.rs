@@ -307,7 +307,7 @@ impl WorldFx {
             bits: crate::impact::bits().into_iter().map(|(b, pos, size, t, age)| Bit { coin: matches!(b, crate::impact::Bit::Coin), pos, size, t, age }).collect(),
             rubble: crate::impact::rubble_chunks(),
             bolts: crate::bolt::looks(),
-            storms: crate::bolt::storm_looks(),
+            storms: crate::bolt::storm_looks().into_iter().chain(crate::specials::storm()).collect(),
             crescents: crate::wave::looks(),
             blade: crate::impact::blade_trail(),
             thrown: crate::volley::looks(),
