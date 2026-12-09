@@ -460,6 +460,19 @@ pub unsafe fn install_anim_hook() {
     }
 }
 
+/// A pose the game just synced (hkaPose::syncModelSpace): if it's the player's or a cutscene copy's
+/// (the hkaPose is its importer's +0x48), ours is put back. A cutscene animates the player's
+/// skeleton outside the animation job our other hook follows: the Tarnished's bones moved under
+/// Mario's parts and his hammer, sword, boomerangs and Chomp hung off an invisible person.
+fn ours_synced(pose: usize) {
+    let imp = pose.wrapping_sub(0x48);
+    let player = LAYOUT.try_lock().ok().and_then(|l| l.map(|(_, l)| l.imp)) == Some(imp);
+    let copy = !player && COPY_LAST.try_lock().is_ok_and(|c| c.iter().any(|e| e.1.imp == imp));
+    if player || copy {
+        reassert();
+    }
+}
+
 /// Our pose was overwritten (the head bone isn't where we put it): write it again.
 fn reassert() {
     reassert_remote();
@@ -750,6 +763,8 @@ pub unsafe fn install_menu_hook() {
         let pose = unsafe { (*r).rcx } as usize;
         let sync: extern "win64" fn(usize) = unsafe { std::mem::transmute(original) };
         sync(pose);
+        // (the player's or a cutscene copy's pose synced by the game after ours: ours back)
+        let _ = std::panic::catch_unwind(|| ours_synced(pose));
         if HAVE_RENDS.load(std::sync::atomic::Ordering::Relaxed) && ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
             let _ = std::panic::catch_unwind(|| {
                 note_importer(pose);
