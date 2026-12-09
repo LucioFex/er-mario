@@ -751,7 +751,13 @@ Kick, sword Lightning Lance (a 9 m thrust), hammer Avalanche (ring and slam), Ch
 Ball, boomerang Twin Fang. **L1 + R1** is the weapon's **special** for one coin (God of War):
 Inferno Nova, Storm Crown, Glacial Quake, Cyclone of Chaos, Toxic Tempest. Mario is untouchable
 while it plays; it pulses round him and ends in a big burst; **mash B** to grow it (5 levels, a
-rising chime, longer and wider). With Star Power on, L1 + R1 is still the STAR BLAST.
+rising chime, longer and wider). All of it in 3D: its element round him while he gathers it (a
+fire vortex with him floating in it; a storm cloud over him raining bolts, rings of lightning; a
+ring of ice crystals; a dark tornado; a whirl of poison), the reach of its bursts marked as a ring
+on the ground, each burst a wall of the element rolling out to it, and a release move to end it (a
+dive, a cut down from the sky, a giant slam, the Chomp hurled down, a burst) whose impact sets off
+the finale: a dome, a pillar of light, shock walls and the weapon's own (crown of fire, giant ice
+spikes, cracks of blood, poison geysers). With Star Power on, L1 + R1 is still the STAR BLAST.
 
 **RB in a string** is no fireball but the weapon's **element strike**, once a string: Flame Knuckle,
 Thunder Rush, Frost Pillar, Blood Whirl, Venom Cyclone. RB out of a string is the fireball as ever.
