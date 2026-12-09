@@ -987,6 +987,11 @@ const FOCUS_KEEP: u32 = 30;
 /// pointed (`blade`: the sword's yaw, pitch, roll round his facing) the hand out along its way
 /// (sword.rs), else the right arm straight out ahead tipped up by `pitch` degrees; the elbow down
 /// and out.
+/// The Star Step's blade (yaw, pitch, roll, as the moves point it: back past his right side, a little
+/// down) and his hand (how far out, how high: low by his hip, drawn back)
+const STEP_BLADE: (f32, f32, f32) = (-160.0, -22.0, 90.0);
+const STEP_REACH: (f32, f32) = (0.4, -35.0);
+
 fn reach_ik(parts: &mut [engine_mario::PartPose; engine_mario::PARTS], state: &sm64::SM64MarioState, weight: f32, pitch: f32, blade: Option<((f32, f32, f32), f32)>) {
     let face = state.face_angle;
     // (the parts' axes: SM64's mirrored)
@@ -5071,6 +5076,15 @@ fn frame(data: &FD4TaskData) {
             let scripted = script_frame.filter(|f| f.c.end == 0 && script::is_script(state.action)).and_then(|f| f.blade);
             // (charging the Drive: the blade cocked high behind his right shoulder, as DMC's)
             let blade = scripted.or_else(|| charging_now.filter(|c| c.0 == weapons::SWORD).map(|_| (-150.0, 110.0, 90.0)));
+            // (the Star Step, the sword's B: drawn as he goes, held low and trailing behind his right
+            // side, ready to cut: libsm64 sprints him hunched)
+            let star_step = scripted.is_none() && charging_now.is_none() && weapon_on == weapons::SWORD && matches!(state.action, moves::ACT_ER_DASH | moves::ACT_ER_DASH_END);
+            let blade = blade.or_else(|| star_step.then_some(STEP_BLADE));
+            if star_step {
+                if let Some(p) = parts.as_mut() {
+                    reach_ik(p, &state, STEP_REACH.0, STEP_REACH.1, blade.map(|b| (b, 0.0)));
+                }
+            }
             // (charging: the hand drawn back up behind his shoulder with the sword or the hammer,
             // low by his hip with the fists, out with the Chomp's chain)
             if let (Some((w, _, _)), None) = (charging_now, script_frame.filter(|f| f.c.end == 0 && script::is_script(state.action))) {

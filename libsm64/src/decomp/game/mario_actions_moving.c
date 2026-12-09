@@ -2045,7 +2045,6 @@ s32 act_er_dash(struct MarioState *m) {
             m->faceAngle[1] = m->intendedYaw;
         }
         play_sound(SOUND_ACTION_SPIN, m->marioObj->header.gfx.cameraToObject);
-        set_mario_animation(m, MARIO_ANIM_FAST_LONGJUMP);
     }
 
     // (X at its end: the dash strike, er_moves.c; earlier a plain punch)
@@ -2064,7 +2063,13 @@ s32 act_er_dash(struct MarioState *m) {
         speed *= 0.6f;
     }
     mario_set_forward_vel(m, speed);
-    set_mario_animation(m, MARIO_ANIM_FAST_LONGJUMP);
+    // (the Star Step: not the others' flat dive but a sprint, low and leaning in, the blade held
+    // ready behind him (sword.rs poses it): a swordsman closing in)
+    if (m->actionArg == 1) {
+        set_mario_anim_with_accel(m, MARIO_ANIM_RUNNING, 0x30000);
+    } else {
+        set_mario_animation(m, MARIO_ANIM_FAST_LONGJUMP);
+    }
 
     switch (perform_ground_step(m)) {
         case GROUND_STEP_LEFT_GROUND:
@@ -2073,6 +2078,11 @@ s32 act_er_dash(struct MarioState *m) {
         case GROUND_STEP_HIT_WALL:
             mario_set_forward_vel(m, 0.0f);
             return set_mario_action(m, ACT_IDLE, 0);
+    }
+    // (hunched: leaning well into it, easing up a little as it slows; the ground step just set
+    // the body upright, the next action's does it again)
+    if (m->actionArg == 1) {
+        m->marioObj->header.gfx.angle[0] = (s16)(m->actionTimer < 4 ? 0x0B00 : 0x0B00 - 0x0180 * (m->actionTimer - 3));
     }
 
     if (++m->actionTimer >= ER_DASH_TICKS) {

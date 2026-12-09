@@ -71,7 +71,7 @@ pub const ACT_ER_ZIP: u32 = 0x0080_0892;
 pub const ACT_ER_MIKIRI: u32 = 0x0082_0893;
 pub const ACT_ER_BONK: u32 = 0x0080_039A;
 /// the dash's slide to a stop with the stick at rest (not invulnerable)
-const ACT_ER_DASH_END: u32 = 0x0000_047D;
+pub const ACT_ER_DASH_END: u32 = 0x0000_047D;
 /// the hook's (hook.rs): the home run, the kick off the rope (colossus.rs) or the line (odm.rs)
 pub const ACT_ER_HOME_RUN: u32 = 0x0080_039B;
 pub const ACT_ER_SWING_KICK: u32 = 0x0080_0896;
