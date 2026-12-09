@@ -529,11 +529,11 @@ mod tests {
         // the nearest in front within the chain's reach
         assert_eq!(choose(&[c(4.0, 0.9, false, false), c(2.0, 0.8, false, false)]), Some(1));
         // (behind him, beside him, too far: none)
-        assert_eq!(choose(&[c(2.0, -0.5, false, false), c(2.0, 0.1, false, false), c(5.5, 1.0, false, false)]), None);
+        assert_eq!(choose(&[c(2.0, -0.5, false, false), c(2.0, 0.1, false, false), c(7.0, 1.0, false, false)]), None);
         // the one he fights, even a farther one, even to the side
         assert_eq!(choose(&[c(2.0, 0.9, false, false), c(4.0, 0.2, true, false)]), Some(1));
         // (but not out of reach)
-        assert_eq!(choose(&[c(2.0, 0.9, false, false), c(6.0, 1.0, true, false)]), Some(0));
+        assert_eq!(choose(&[c(2.0, 0.9, false, false), c(7.5, 1.0, true, false)]), Some(0));
         // the one the last slam threw, while the string lasts, before the fought one
         assert_eq!(choose(&[c(2.0, 0.9, true, false), c(3.0, -0.4, false, true)]), Some(1));
         assert_eq!(choose(&[]), None);

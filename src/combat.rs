@@ -285,13 +285,15 @@ pub enum Attack {
     /// the weapon's Special (L1 + R1, specials.rs): a pulse at its level (0-5), its last burst
     Special(u8),
     SpecialEnd,
-    /// Cappy (D-pad left, cappy.rs) striking
+    /// Cappy striking (retired: D-pad left is the POW Block now; kept, its code is on the wire)
     CapHit,
     /// X out of a dash (dashmoves.rs): 0 fists, 2 hammer, 3 Chain Chomp, 4 boomerang (1, the sword,
     /// has its Lightning iai instead)
     DashStrike(u8),
     /// L1 (the guard) just as a blow lands (guard.rs): the parry's electric counter-slash
     StormParry,
+    /// the POW Block's shockwave (D-pad left, pow.rs)
+    Pow,
 }
 
 /// Every attack but the fireball's levels, in a fixed order: their codes on the wire (coop.rs).
@@ -334,13 +336,14 @@ const FIRE_CODE: u8 = 200;
 const FIRE_MAX: u8 = FIRE_CODE + 5;
 /// the attacks added once CODES was full (after the fireball's levels); only ever add at the end
 const LATE_CODE: u8 = FIRE_MAX + 1;
-const LATE_CODES: [Attack; 27] = [
+const LATE_CODES: [Attack; 28] = [
     Attack::Roll, Attack::RollTackle, Attack::WallKick,
     Attack::Art(0), Attack::Art(1), Attack::Art(2), Attack::Art(3), Attack::Art(4), Attack::Art(5), Attack::Art(6), Attack::Art(7), Attack::Art(8), Attack::Art(9), Attack::Art(10),
     Attack::Special(0), Attack::Special(1), Attack::Special(2), Attack::Special(3), Attack::Special(4), Attack::Special(5), Attack::SpecialEnd,
     Attack::CapHit,
     Attack::DashStrike(0), Attack::DashStrike(2), Attack::DashStrike(3), Attack::DashStrike(4),
     Attack::StormParry,
+    Attack::Pow,
 ];
 /// not an attack: an impact's flat share (`impact`), the share as the hit's scale
 pub const IMPACT_CODE: u8 = 199;
@@ -433,7 +436,7 @@ impl Attack {
             Attack::Roll | Attack::RollTackle => Attack::Sweep.spec(),
             Attack::WallKick => Attack::Kick.spec(),
             // Part 16: the element strikes and the arts stagger as the blow they look like; the
-            // Special's pulses as punches, its burst as a ground pound; Cappy a punch's
+            // Special's pulses as punches, its burst as a ground pound; Cappy (retired) a punch's
             Attack::Art(0 | 10) => Attack::Stomp.spec(),
             Attack::Art(1 | 6) => Attack::Sweep.spec(),
             Attack::Art(3 | 9) => Attack::Kick.spec(),
@@ -446,6 +449,8 @@ impl Attack {
             Attack::DashStrike(3) => Attack::Kick.spec(),
             Attack::DashStrike(_) => Attack::Punch.spec(),
             Attack::StormParry => Attack::GroundPound.spec(),
+            // the POW's wave topples what it hits as a ground pound does
+            Attack::Pow => Attack::GroundPound.spec(),
             Attack::SpecialEnd => Attack::GroundPound.spec(),
             // (the banana and the shells on the sweep's bullet: the one knockdown() turns into a
             // knockdown for a moment)
@@ -656,6 +661,8 @@ impl Attack {
             // the L1 parry's counter-slash: a real cut (the user's "lastima al enemigo"), and the
             // stagger and the counter after it are the rest of the reward
             Attack::StormParry => (7.0, "damage_storm_parry"),
+            // the POW Block's wave: little hurt (it hits all round him), the toppling is the point
+            Attack::Pow => (3.0, "damage_pow"),
             // the hook's moves: setting things up more than hurting (the flight and the crash are
             // the show), the swing kick a strong blow for the risk of the swing
             Attack::HomeRun => (14.0, "damage_home_run"),
@@ -997,6 +1004,8 @@ impl Attack {
             Attack::Art(_) => 1.3,
             Attack::DashStrike(_) => 1.3,
             Attack::StormParry => 1.2,
+            // (a boss shrugs the ground shaking off: less than a regular enemy)
+            Attack::Pow => 0.6,
             Attack::Special(_) | Attack::SpecialEnd | Attack::CapHit => 1.0,
             Attack::HomeRun | Attack::Bowled | Attack::Tether => 1.0,
             Attack::SwingKick => 1.3,
@@ -1113,6 +1122,8 @@ impl Attack {
             Attack::DashStrike(4) => 6,
             Attack::DashStrike(_) => 12,
             Attack::StormParry => 12,
+            // (one wave, one hit)
+            Attack::Pow => 20,
             Attack::Art(9) => 5,
             // (the Wrecking Ball: its chain's line, then its impact 4 ticks on: one hit each)
             Attack::Art(8) => 4,
@@ -1237,6 +1248,8 @@ impl Attack {
             Attack::SwordHelm | Attack::SwordLeap | Attack::SwordPhantom => 10.0,
             // (the parry: a guard break's weight)
             Attack::SwordParry | Attack::HammerClang | Attack::StormParry => 18.0,
+            // (the POW: a stance breaker, the ground itself shaking under them)
+            Attack::Pow => 16.0,
             // (the Chomp Slam: a hard landing; the yank takes a stance's worth by itself)
             Attack::ChompSlam => 14.0,
             Attack::ChompSlamLand => 8.0,
@@ -2640,8 +2653,6 @@ fn take_share(handle: &FieldInsHandle, attack: Attack, scale: f32) -> Option<boo
     }
     // the weapon's element against him (element.rs): weak to it, or resisting it; frostbitten
     pct *= crate::element::damage_factor(handle, chr, attack);
-    // a big one Cappy marked (cappy.rs)
-    pct *= crate::cappy::mark_bonus(handle_key(handle));
     // Star Power (starpower.rs): more, a boss less so; it drains by what's dealt
     if attack != Attack::StarBlast {
         pct *= crate::starpower::damage_now(boss);
@@ -3556,7 +3567,7 @@ impl Combat {
                 let me = glam::Vec3::new(me.0, me.1, me.2);
                 let roll_size = (attack == Attack::Roll).then(|| crate::juggle::pull_size(handle, target.radius * crate::scale(), target.height * crate::scale()));
                 // (L2's roll bowls a small one up; its tackle launches as the launchers do)
-                if (matches!(attack, Attack::Uppercut | Attack::UppercutTop | Attack::Launch | Attack::RangUpper | Attack::ChompLaunch | Attack::Rise | Attack::HammerRise | Attack::SwordRise | Attack::SwordLauncher | Attack::FistFlurryEnd | Attack::FrenzyEnd | Attack::RollTackle | Attack::Art(0 | 2 | 8 | 9) | Attack::CapHit | Attack::DashStrike(0))
+                if (matches!(attack, Attack::Uppercut | Attack::UppercutTop | Attack::Launch | Attack::RangUpper | Attack::ChompLaunch | Attack::Rise | Attack::HammerRise | Attack::SwordRise | Attack::SwordLauncher | Attack::FistFlurryEnd | Attack::FrenzyEnd | Attack::RollTackle | Attack::Art(0 | 2 | 8 | 9) | Attack::Pow | Attack::DashStrike(0))
                     || roll_size == Some(crate::juggle::PullSize::Small))
                     && !hands_off(handle)
                 {

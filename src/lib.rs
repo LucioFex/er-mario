@@ -16,7 +16,6 @@ mod hook;
 mod parry;
 mod ride;
 mod caps;
-mod cappy;
 mod charge;
 mod cannon;
 mod carpet;
@@ -87,6 +86,8 @@ mod save_backup;
 mod shove;
 mod paths;
 mod perf;
+mod pow;
+mod powfx;
 mod presses;
 mod revive;
 mod script;
@@ -2677,7 +2678,7 @@ fn frame(data: &FD4TaskData) {
                 }
             }
             let id = m.id;
-            cappy::clear();
+            pow::clear();
             momentum::lose();
             specials::clear();
             // (nothing of his left behind: flights, a ride, the star music)
@@ -3325,7 +3326,7 @@ fn frame(data: &FD4TaskData) {
         karting::clear();
         timing::clear();
         m.traps.clear();
-        cappy::clear();
+        pow::clear();
         momentum::lose();
         specials::clear();
         bat::clear();
@@ -3353,7 +3354,7 @@ fn frame(data: &FD4TaskData) {
         log(format!("respawned: recreating Mario (memory: {})", perf::memory()));
         m.moving.clear(&mut m.havok);
         let id = m.id;
-        cappy::clear();
+        pow::clear();
         momentum::lose();
         specials::clear();
         roll::clear();
@@ -3403,7 +3404,7 @@ fn frame(data: &FD4TaskData) {
             m.fire.shift_embers(glam::Vec3::from(d));
             reaction::shift(glam::Vec3::from(d));
             colossus::shift(glam::Vec3::from(d));
-            cappy::shift(glam::Vec3::from(d));
+            pow::shift(glam::Vec3::from(d));
             odm::shift(glam::Vec3::from(d));
             cannon::shift(glam::Vec3::from(d));
             karting::shift(glam::Vec3::from(d));
@@ -4540,8 +4541,6 @@ fn frame(data: &FD4TaskData) {
         }
         // (the roll's hits: off a big body, the wall strike's pop-up)
         let request = roll::take_request().or(moved);
-        // the boulder off something big
-        let request = request.or_else(|| cappy::take_request(m.ticks));
         // off the spring: up, higher than any jump
         let request = request.or_else(|| {
             let up = m.traps.take_bounce()?;
@@ -5597,14 +5596,16 @@ fn frame(data: &FD4TaskData) {
                 static DOWN_WAS: AtomicBool = AtomicBool::new(false);
                 let power_off = dpad[1] && !DOWN_WAS.swap(dpad[1], Ordering::Relaxed) && !MENU_OPEN.load(Ordering::Relaxed);
                 DOWN_WAS.store(dpad[1], Ordering::Relaxed);
-                // D-pad left: Cappy (Part 16, cappy.rs; the Rock Mushroom's old place)
+                // D-pad left: the POW Block (Part 17, pow.rs; Cappy's place)
                 {
                     let feet = to_er(m.origin, state.position);
                     let free = gameplay && !MENU_OPEN.load(Ordering::Relaxed) && !lakitu::first_person() && !m.dead;
                     let allowed = free && !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && !mega::active() && !carry::holding() && !swing::holding() && !cannon::holds() && !karting::holds() && !bossride::active();
-                    let facing = glam::Vec3::new(-state.face_angle.sin(), 0.0, state.face_angle.cos());
-                    let i = cappy::In { held: dpad[2], allowed, a_pressed: inputs.button_a != 0, feet: glam::Vec3::new(feet.0, feet.1, feet.2), facing, air: state.action & 0x800 != 0, vel: state.velocity, origin: m.origin, tick: m.ticks };
-                    cappy::tick(&i, &mut m.combat, &player_ref.chr_ins);
+                    let i = pow::In { held: dpad[2], allowed, playing: script::is_script(state.action), feet: glam::Vec3::new(feet.0, feet.1, feet.2), face_angle: state.face_angle, origin: m.origin, tick: m.ticks };
+                    if let Some(id) = pow::tick(&i, &mut m.combat, &player_ref.chr_ins) {
+                        // (in the air too: he hangs there for the punch)
+                        m.moves.queue(moves::Request::Script { id, air: state.action & 0x800 != 0, yaw: None }, m.ticks);
+                    }
                 }
                 let dpad = [dpad[0], dpad[1], false, dpad[3]];
                 if let Some(cap) = caps::tick(id, state.flags, dpad, gameplay && !MENU_OPEN.load(Ordering::Relaxed), boss) {

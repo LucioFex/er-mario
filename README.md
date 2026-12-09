@@ -88,7 +88,7 @@ On top of SM64's own moves, Mario gets a hack and slash move set (new libsm64 ac
 | B between air blows | With an enemy in the air, the air dash comes back after each blow (3 per jump) |
 | D-pad up | Wing cap, on a tap: it comes on as the button is let go (recharges in about 55 s). Held half a second: the [portable cannon](#portable-cannon) |
 | D-pad right | **Mega Mushroom** (see below); with a Star banked, held half a second: [Star Power](#star-power) |
-| D-pad left | **[Cappy](#cappy-d-pad-left)**: the cap throw |
+| D-pad left | **[POW Block](#pow-block-d-pad-left)**: punches a block over his head, a shockwave on the ground |
 
 **Weapons (LB).** A tap of LB takes the next weapon: fists, [Star Sword](#star-sword), hammer,
 Chain Chomp, boomerang. Held, LB is the [guard](#l1-guard-weapon-arts-and-specials) (every weapon's);
@@ -709,7 +709,7 @@ close and risky hits.
 | Fists' new moves | — | Hundred-hand flurry **1%** a jab ×10 + **6%** uppercut; bullet straight (X held) **11%** / full **15%** (it sends a regular enemy flying, it lands alive); heavy hook **12.5%**; meteor punch **7%**; dropkick **8%** (flies off too); WALL! **+30%** of the blow |
 | Hammer, Chomp, boomerang new moves | — | Hammer charge **7%** + slam **16%**; hammer leap (X held) **21%** / full **30%** in its quake; a volley hammer **5%** (three); comet **10%** + ring **5.5%**; Chomp rush **5.5%**, ram (X held) **5.5%** on each in the line, full + **8%** for its last bite; frenzy **1.7%** a bite ×5 + **4.5%**; skim **2.3%** a pass |
 | L2 roll | — | Rolling into one **3.8%** (small ones bowled up, medium ones knocked down), tackle **6.8%** (launches), wall kick strike **9%**; ring-out landing **8-40%** by the drop, a 16 m drop or an abyss finishes a regular enemy |
-| Cappy | — | **2%** a strike (small ones popped up, medium ones staggered); a big one marked: Mario's blows on it **×1.2** for 3 s |
+| POW Block | — | **3%** to every enemy on the ground within 9 m (regular ones popped up, a big stance blow; bosses ×0.6 of the damage) |
 | RB element strikes | — | Flame Knuckle **10%**, Thunder Rush **10%**, Frost Pillar **12%**, Blood Whirl **7%** a hit, Venom Cyclone **4%** a hit (then each weapon's own tuning below) |
 | Weapon Arts (L1 + X or Y) | — | Volcano Kick **13%** + landing **6%**, Lightning Lance **12%**, Avalanche **13%** ×2, Wrecking Ball **13%** ×2, Twin Fang **7%** ×3 (bosses ×1.3) |
 | Specials (L1 + R1) | — | **3-6%** a pulse (every 0.27 s, by the B level), the last burst **10%** |
@@ -762,14 +762,19 @@ spikes, cracks of blood, poison geysers). With Star Power on, L1 + R1 is still t
 **RB in a string** is no fireball but the weapon's **element strike**, once a string: Flame Knuckle,
 Thunder Rush, Frost Pillar, Blood Whirl, Venom Cyclone. RB out of a string is the fireball as ever.
 
-### Cappy (D-pad left)
+### POW Block (D-pad left)
 
-The Rock Mushroom is gone. D-pad left throws **Cappy**, Mario's cap, with no cooldown and no coins:
-at the enemy ahead within 12 m, otherwise 8 m ahead. It spins there a second (D-pad held: up to 2.5
-s) and comes back. It strikes on its way and while it spins: small enemies pop up for the air
-string, medium ones stagger, a big one is **marked** (Mario's blows on it ×1.2 for 3 s). Spinning,
-it pulls small enemies within 3.5 m toward it. In the air, falling onto it (or A near it) is the
-**cap jump** (once an airtime). Throwing it doesn't stop the string.
+Cappy is gone. D-pad left is Mario Bros.' **POW Block**: Mario punches straight up, a blue block
+with P O W on its sides pops in over his head, and he hits it from below. The ground shakes: a
+shockwave rolls out to **9 m** and every enemy standing on it takes **3%** and a heavy stance blow,
+so the regular ones are toppled and popped up into the air (bosses take a little less). Enemies
+already in the air (juggled, flying, thrown) feel nothing: POW only shakes the ground. It works on
+foot or in the air (he hangs there for the punch).
+
+The block has **3 hits** in it and shrinks with each one (100%, 75%, 50% of its size); it wins one
+back every **15 s**, up to three. With none left D-pad left is a dull buzz and nothing else. The
+HUD's blue POW icon, top left, shows the hits left as pips and the recharge as a bar. The block and
+its wave are real 3D, not sprites (`src/powfx.rs`). The log says `pow: ...`.
 
 ### Fixes
 
@@ -964,7 +969,7 @@ replaces this fork's DLL with the original one.
 | B | | Dash: a quick lunge where the stick points (ahead without it), invulnerable; X at its end: dash strike; A out of it. Mid-string toward another enemy: freeflow. With the [Star Sword](#star-sword) it is the Star Step / Star Trick (parry, Phantom Cut, blink); with the hammer the guard (heavy roll with the stick pushed); with the boomerang the glide in the air; with the Chain Chomp the dash, as the fists' |
 | A just before an enemy's blow | | Mikiri stomp |
 | RB (hold) | | Fireball, charged 1 / 2 / 4 s; held 10 s, a giant one that sweeps enemies along and blows up; held 20 s, the sun, which leaves lava pools. With the hammer the ice rocket punch, the Chain Chomp the dark beam, the boomerang the poison sweep (each with its 10 s giant, see [Elements](#elements)); with the Star Sword its lightning (the skyward strike, the Zeus throw in the air, held 10 s the storm cloud) |
-| D-pad | | Left [Cappy](#cappy-d-pad-left), up Wing cap (a tap; held 0.5 s, the [portable cannon](#portable-cannon)), right Mega Mushroom (held 0.5 s with a Star: Star Power), down takes the cap off (and interact) |
+| D-pad | | Left [POW Block](#pow-block-d-pad-left), up Wing cap (a tap; held 0.5 s, the [portable cannon](#portable-cannon)), right Mega Mushroom (held 0.5 s with a Star: Star Power), down takes the cap off (and interact) |
 | R3 | | Parry; with LT held, the grab |
 | RT | Middle mouse button | The hook (see above), with LT held it pulls the enemy to Mario. Then X on a small one: home run; RT on another: tether. On a medium one: tapped the zip-kick, held the vault. On a big one: the [Attack on Titan hook](#attack-on-titan-hook) (stick orbits, B gas, X strikes, right stick changes the bone, A after a hit re-anchors). Held as it catches a spot high up (or one ahead and above): the rope (stick pumps, A held climbs, B held lowers, RT up lets go with the swing's speed; X lets go too). In the open with nothing above, a sky anchor; in the air a tap of RT is enough (then RT again lets go). Let go just past the low point: PERFECT! (×1.25) |
 | LT on the ground | K | The [roll](#l2-parkour-the-roll): L2 again boosts it, A long jump, X tackle, B dash. With A and the stick still: backflip |
@@ -1135,7 +1140,7 @@ runtime. The model code isn't part of this repository.
 **Nintendo.** Super Mario 64, Mario, Luigi, Yoshi, Lakitu, the Chain Chomp, Bullet Bill, the
 Koopa shells, the Bob-omb, the power-ups and caps, Bowser, the Power Star, Mario Kart (the kart, its
 drifts, mini-turbos, mushrooms, shells, bananas and the Thunder Cloud), Super Mario Odyssey's
-capture and Cappy, Super Smash Bros.' super jump punch coins, Paper Mario's action commands and The
+capture and Cappy, Mario Bros.' POW Block, Super Smash Bros.' super jump punch coins, Paper Mario's action commands and The
 Legend of Zelda's Skyward Strike, Helm Splitter, spin attack, down-thrust, Mortal Draw and Breath of
 the Wild's Flurry Rush are Nintendo's (characters, names, designs, sounds and music). Mario's model,
 textures, animations, sounds and music are read at runtime from **your own** Super Mario 64 ROM:

@@ -837,18 +837,6 @@ fn draw_fx(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], size:
             }
         }
     }
-    // Cappy out (cappy.rs, D-pad left): the cap alone, spinning where it flies
-    if let Some((head, spin)) = crate::cappy::sprite() {
-        if let (Some((c, z)), Some((top, _))) = (project(head, size), project(head + Vec3::Y * 0.22, size)) {
-            let h = (c[1] - top[1]) * 2.0;
-            if z < 60.0 && h > 1.0 {
-                let w = h * spin.cos();
-                let (u0, u1) = if w >= 0.0 { (0.0, 1.0) } else { (1.0, 0.0) };
-                let w = w.abs().max(h * 0.25);
-                dl.add_image(textures[IMG_CAPPY], [c[0] - w * 0.5, c[1] - h * 0.5], [c[0] + w * 0.5, c[1] + h * 0.5]).uv_min([u0, 0.0]).uv_max([u1, 1.0]).build();
-            }
-        }
-    }
     // the blows that landed: a star burst each, growing a little as it goes
     for spark in &fx.sparks {
         let t = spark.t;
@@ -1394,7 +1382,8 @@ thread_local! {
 /// screen warming as a big one fills it, all fire inside one.
 fn draw_fire(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], size: [f32; 2], fire: &crate::fx::FireFx, rubble: &[crate::fx::Rock], bolts: &[crate::fx::Bolt], ours: bool) {
     let special = ours && crate::specials::snap().is_some();
-    if fire.is_empty() && rubble.is_empty() && bolts.is_empty() && !special {
+    let pow = ours && crate::pow::snap().is_some();
+    if fire.is_empty() && rubble.is_empty() && bolts.is_empty() && !special && !pow {
         return;
     }
     let Some(view) = View::now(size) else { return };
@@ -1412,6 +1401,10 @@ fn draw_fire(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], siz
         }
         if special {
             crate::specialfx::build(look, &eye, crate::flame::clock());
+        }
+        // (the POW Block and its wave: 3D too)
+        if pow {
+            crate::powfx::build(look, &eye, crate::flame::clock());
         }
         // (the light on the ground first, under all the rest)
         let under = look.under.len();
@@ -1851,10 +1844,11 @@ impl ImguiRenderLoop for Overlay {
         let mut caps = crate::caps::hud();
         let (mega_ready, mega_on) = crate::mega::hud();
         caps[2] = mega_ready;
-        // (Cappy, D-pad left: always ready, lit while it's out)
-        caps[0] = 1.0;
+        // (the POW Block, D-pad left: drawn by itself below, the caps' bar is its recharge)
+        let (pow_left, pow_fill) = crate::pow::hud();
+        caps[0] = pow_fill;
         {
-            let worn = if mega_on { Some(2) } else if crate::cappy::out() { Some(0) } else { crate::caps::active() };
+            let worn = if mega_on { Some(2) } else if crate::pow::active() { Some(0) } else { crate::caps::active() };
             let s = 20.0 * px;
             // (under the lives, coins and stars counters, which take the top 31 SM64 pixels)
             let (x0, y0) = (22.0 * px, 38.0 * px);
@@ -1865,9 +1859,34 @@ impl ImguiRenderLoop for Overlay {
                 let on = worn == Some(i as u8);
                 let grow = if on { s * 0.12 * (1.0 + (t * 8.0).sin()) } else { 0.0 };
                 let alpha = if on || ready >= 1.0 { 1.0 } else { 0.35 };
+                if i == 0 {
+                    // the POW Block: a blue block with its name, a pip for each hit left in it
+                    // (the HUD's own, flat UI like the other icons), the bar its recharge
+                    let a = if pow_left > 0 { 1.0 } else { 0.35 };
+                    let (p0, p1) = ([x - grow, y0 - grow], [x + s + grow, y0 + s + grow]);
+                    dl.add_rect(p0, p1, [0.05, 0.15, 0.6, a]).filled(true).rounding(s * 0.12).build();
+                    dl.add_rect([p0[0] + px * 1.5, p0[1] + px * 1.5], [p1[0] - px * 1.5, p1[1] - px * 1.5], [0.2, 0.45, 1.0, a]).filled(true).rounding(s * 0.1).build();
+                    let g = s * 0.3;
+                    for (k, ch) in "POW".chars().enumerate() {
+                        if let Some(id) = glyph_for(ch) {
+                            let gx = x + s * 0.05 + k as f32 * g * 0.95;
+                            dl.add_image(textures[id], [gx, y0 + s * 0.2], [gx + g, y0 + s * 0.2 + g]).col([1.0, 1.0, 1.0, a]).build();
+                        }
+                    }
+                    for k in 0..crate::pow::MAX_USES {
+                        let c = [x + s * (0.25 + 0.25 * k as f32), y0 + s * 0.78];
+                        let col = if k < pow_left { [1.0, 1.0, 0.85, a] } else { [0.0, 0.05, 0.3, 0.7] };
+                        dl.add_circle(c, px * 1.7, col).filled(true).build();
+                    }
+                    if pow_left < crate::pow::MAX_USES {
+                        let bar = [x, y0 + s + px * 2.0];
+                        dl.add_rect(bar, [x + s, bar[1] + px * 2.0], [0.0, 0.0, 0.0, 0.6]).filled(true).build();
+                        dl.add_rect(bar, [x + s * ready.clamp(0.0, 1.0), bar[1] + px * 2.0], [0.4, 0.7, 1.0, 0.9]).filled(true).build();
+                    }
+                    continue;
+                }
                 let img = match i {
                     2 => IMG_MUSHROOM,
-                    0 => IMG_CAPPY,
                     _ => IMG_CAP_BOX + i,
                 };
                 dl.add_image(textures[img], [x - grow, y0 - grow], [x + s + grow, y0 + s + grow])

@@ -150,7 +150,7 @@ fn counts(attack: Attack) -> bool {
     !attack.ranged()
         && !matches!(
             attack,
-            Attack::GolfDrag | Attack::Trample | Attack::ChompSpin | Attack::Spin | Attack::Mikiri | Attack::Flurry | Attack::Rush | Attack::Uppercut | Attack::Shockwave | Attack::Shell | Attack::Rock | Attack::RockSlam | Attack::RideBlow | Attack::RideSmash | Attack::StarBlast
+            Attack::GolfDrag | Attack::Trample | Attack::ChompSpin | Attack::Spin | Attack::Mikiri | Attack::Flurry | Attack::Rush | Attack::Uppercut | Attack::Shockwave | Attack::Pow | Attack::Shell | Attack::Rock | Attack::RockSlam | Attack::RideBlow | Attack::RideSmash | Attack::StarBlast
         )
 }
 
