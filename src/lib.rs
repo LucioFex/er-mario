@@ -5138,7 +5138,7 @@ fn frame(data: &FD4TaskData) {
                         weapons::CHOMP => {
                             combo.chomp_scripted = 1;
                             combo.chomp_yaw = yaw;
-                            combo.chomp_reach = h.out;
+                            combo.chomp_reach = chomp::longer(h.out);
                             combo.chomp_height = h.up;
                             combo.chomp_bite = h.bite;
                         }
@@ -5159,7 +5159,7 @@ fn frame(data: &FD4TaskData) {
                     weapons::CHOMP => {
                         combo.chomp_scripted = 1;
                         combo.chomp_yaw = 8.0 * (t * 0.7).sin();
-                        combo.chomp_reach = 190.0 + 20.0 * level as f32 + 15.0 * (t * 1.3).sin();
+                        combo.chomp_reach = chomp::longer(190.0 + 20.0 * level as f32 + 15.0 * (t * 1.3).sin());
                         combo.chomp_height = 60.0;
                         combo.chomp_bite = (0.5 + 0.5 * (t * 0.8).sin()).clamp(0.0, 1.0);
                     }

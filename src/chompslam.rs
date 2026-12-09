@@ -18,8 +18,8 @@ use crate::combat::{self, Attack, Combat};
 use crate::juggle::PullSize;
 use crate::log;
 
-/// the chain's reach: the enemy this far at most (m, off its body)
-pub const RANGE: f32 = 5.0;
+/// the chain's reach: the enemy this far at most (m, off its body; 30% longer since 2026-12-08)
+pub const RANGE: f32 = 6.5;
 /// the arc passes this high over Mario's feet (m)
 pub const APEX: f32 = 2.5;
 /// the flight (s), after the Chomp's bite (s)

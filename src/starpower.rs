@@ -174,13 +174,13 @@ impl Chord {
 // ---- in the game ------------------------------------------------------------------------------
 
 /// the blast reaches this far round him (m); the weapons' traits: the hammer's quakes, the Chomp's
-/// cyclone, its chain past its place by him (C's 1.25 otherwise); the fists' trail: an ember every
+/// cyclone, its chain past its place by him (C's 1.625 otherwise); the fists' trail: an ember every
 /// this many ticks; the sword's beam at most every this many
 pub const BLAST_RADIUS: f32 = 7.0;
 const QUAKE: f32 = 1.5;
 const CYCLONE: f32 = 1.3;
-const CHAIN: f32 = 1.6;
-const CHAIN_PLAIN: f32 = 1.25;
+const CHAIN: f32 = 2.08;
+const CHAIN_PLAIN: f32 = 1.625;
 const TRAIL_EVERY: u32 = 8;
 const BEAM_EVERY: u32 = 10;
 /// a shrugged-off hit guards him this long (ticks), as SM64's knockback does after a hit

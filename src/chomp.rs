@@ -39,7 +39,7 @@ const JAW_RATE: f32 = 0.55;
 const TURN: f32 = 0.45;
 /// the chain sags this much when slack (m), taut from this long (m)
 const SAG: f32 = 0.35;
-const TAUT: f32 = 5.6;
+const TAUT: f32 = 7.3;
 /// it pops out (s)
 const POP_TIME: f32 = 0.25;
 /// its squash and stretch: flying fast it stretches out the way it looks (at this speed, m per
@@ -96,6 +96,16 @@ static HOOKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 
 pub fn hooking() -> bool {
     HOOKING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Its chain is this much longer than the scripted moves' numbers say, past its place by him
+/// (2026-12-08: 30% longer; er_moves.c's own moves the same through er_chomp_longer)
+const LONGER: f32 = 1.3;
+const LONGER_FROM: f32 = 110.0;
+
+/// A scripted move's reach for the Chomp (SM64 units) with the chain's length.
+pub fn longer(reach: f32) -> f32 {
+    if reach > LONGER_FROM { LONGER_FROM + (reach - LONGER_FROM) * LONGER } else { reach }
 }
 
 /// The Chain Chomp is in hand or not (weapons.rs).

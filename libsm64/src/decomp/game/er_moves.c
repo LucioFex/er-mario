@@ -1630,7 +1630,7 @@ static f32 sRangWhirl = 0.0f;
 
 /* the Chomp's chain is this much longer than the moves' numbers say, past its place by him (more
  * under Star Power: sm64_er_set_chomp_longer, starpower.rs) */
-f32 er_chomp_longer = 1.25f;
+f32 er_chomp_longer = 1.625f; /* (1.25 till 2026-12-08, then the chain 30% longer) */
 
 /** the ticks Mario's moves have run (not the hit-stop's) */
 static u32 sErTick = 0;
