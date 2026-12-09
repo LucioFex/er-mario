@@ -57,14 +57,13 @@ pub fn apart(a: &Body, b: &Body) -> Option<(Vec3, Vec3)> {
 }
 
 /// Busy with something of the mod's that moves it itself (a juggle, a throw, a carry, a freeze).
-fn busy(h: &FieldInsHandle) -> bool {
+pub fn busy(h: &FieldInsHandle) -> bool {
     crate::juggle::is_juggled(h)
         || crate::carry::is_carried(h)
         || crate::knock::is_flying(h)
         || crate::bat::is_flying(h)
         || crate::swing::is_down(h)
         || crate::swing::busy_with(h)
-       
         || crate::bossride::is_ridden(h)
         || combat::hands_off(h)
 }

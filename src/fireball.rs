@@ -822,13 +822,14 @@ impl Fire {
             return;
         }
         worker::call("fireball shot", move |_| unsafe {
-            sm64::sm64_play_sound_global(SOUND_FLAME_BLOWN);
+            // (every shot: under the blows' sounds; the bigger ones a boom more)
+            sm64::sm64_play_sound_volume(SOUND_FLAME_BLOWN, 0.55);
             if level >= 3 {
-                sm64::sm64_play_sound_global(SOUND_VOLCANO);
+                sm64::sm64_play_sound_volume(SOUND_VOLCANO, 0.6);
             }
             // the giant one's recoil: a boom, and Mario holds still a moment
             if level >= GIANT {
-                sm64::sm64_play_sound_global(SOUND_BOMB);
+                sm64::sm64_play_sound_volume(SOUND_BOMB, 0.8);
                 sm64::sm64_er_hitstop(if level >= SUN { 7 } else { 4 });
             }
         });

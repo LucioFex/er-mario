@@ -8,6 +8,7 @@ mod autopad;
 mod audio;
 mod blown;
 mod beam;
+mod bodies;
 mod bolt;
 mod boomerang;
 mod brosattack;
@@ -4862,6 +4863,24 @@ fn frame(data: &FD4TaskData) {
         };
         let guard_age = m.moves.guard_age(m.ticks);
         let guard_touched = m.moves.guard_touched();
+        // the enemies' bodies he can't walk through (bodies.rs), unless he's in something that
+        // goes through them (Mega, the Star, the kart, a mount, the cannon, the rope, the web)
+        let body_list = if !m.dead
+            && !mega::active()
+            && !starpower::active()
+            && !karting::holds()
+            && !cannon::holds()
+            && !bossride::active()
+            && !colossus::active()
+            && !odm::active()
+            && yoshi::ridden().is_none()
+            && !RIDING.load(Ordering::Relaxed)
+            && !FOLLOWING.load(Ordering::Relaxed)
+        {
+            bodies::of(&targets)
+        } else {
+            Vec::new()
+        };
         let slam_grip = if weapon_on == weapons::CHOMP { chompslam::grip(m.state.position, m.state.face_angle, m.origin, m.ticks) } else { None };
         let (foot_pos, foot_face, foot_k) = (m.state.position, m.state.face_angle, scale());
         let mesh_drawn = EZ_MARIO.load(Ordering::Relaxed) || DEBUG_DRAW.load(Ordering::Relaxed);
@@ -5016,6 +5035,22 @@ fn frame(data: &FD4TaskData) {
             let peace = right_hand > engine_mario::FIST_TRIANGLES;
             let eye_cell = eye_cell(&ctx.geo.uv, ctx.geo.used());
             let mut parts = engine_mario::relative_parts(&mats, count, state.position, eye_cell, peace);
+            // out of the enemies' bodies he's sunk into (bodies.rs): flat, never into a wall (SM64's
+            // own walls have the last word), never up onto something he couldn't step on; off a
+            // ledge if that's where a boss shoves him (the parts are relative: they go along)
+            if !body_list.is_empty() && !bodies::passes(state.action) {
+                let air = state.action & 0x800 != 0;
+                if let Some(d) = bodies::push(glam::Vec3::from(state.position), state.face_angle, air, &body_list) {
+                    let [x0, y0, z0] = state.position;
+                    let (mut x, mut y, mut z) = (x0 + d.x, y0, z0 + d.y);
+                    unsafe { sm64::sm64_surface_find_wall_collision(&mut x, &mut y, &mut z, 60.0, 50.0) };
+                    let floor = unsafe { sm64::sm64_surface_find_floor_height(x, y0 + 100.0, z) };
+                    if floor > -10000.0 && (air || floor < y0 + 40.0) {
+                        unsafe { sm64::sm64_set_mario_position(id, x, y0, z) };
+                        state.position = [x, y0, z];
+                    }
+                }
+            }
             let mut combo = sm64::SM64ErMove::default();
             unsafe { sm64::sm64_er_get_move(id, &mut combo) };
             // the hammer in his hand (out, and not swimming or in a cutscene)

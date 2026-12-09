@@ -863,7 +863,7 @@ fn explode(it: &Item, player: &ChrIns, combat: &mut Combat, origin: [f32; 3], ti
     }
     log(format!("traps: Bob-omb went off, {n} hit, {up} sent up"));
     crate::impact::bomb(at);
-    sound(SOUND_EXPLOSION, 1.0);
+    sound(SOUND_EXPLOSION, 0.8);
 }
 
 /// A regular enemy stepping on the spring is sent up (once in a while each).

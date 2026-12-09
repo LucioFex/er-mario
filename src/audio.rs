@@ -23,6 +23,48 @@ static GAIN_R: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(
 /// (2026-10-18, the combos' noises were a bit much).
 const MASTER: f32 = 0.95;
 
+/// The whole mix's leveller (SM64's sounds, the mod's, the kart's engine): what goes over
+/// `LEVEL` is brought down by `RATIO` (a heavy blow's crack, its thud and a coin at once no
+/// longer jump out over a punch), what's under is left as it is; then a soft knee instead of a
+/// hard clip (it crackled when everything landed at once).
+pub struct Leveller {
+    env: f32,
+    attack: f32,
+    release: f32,
+}
+
+const LEVEL: f32 = 0.6;
+const RATIO: f32 = 2.5;
+/// how fast it follows a peak, and lets go after it (s)
+const ATTACK_S: f32 = 0.002;
+const RELEASE_S: f32 = 0.15;
+/// the soft knee starts here; nothing goes past 1
+const KNEE: f32 = 0.8;
+
+impl Leveller {
+    pub fn new(rate: f32) -> Leveller {
+        let coef = |s: f32| 1.0 - (-1.0 / (s * rate)).exp();
+        Leveller { env: 0.0, attack: coef(ATTACK_S), release: coef(RELEASE_S) }
+    }
+
+    /// The next sample of the mix, levelled.
+    pub fn run(&mut self, x: f32) -> f32 {
+        let a = x.abs();
+        self.env += (a - self.env) * if a > self.env { self.attack } else { self.release };
+        let g = if self.env > LEVEL { (LEVEL + (self.env - LEVEL) / RATIO) / self.env } else { 1.0 };
+        knee(x * g)
+    }
+}
+
+/// Up to `KNEE` as it is, above it bent smoothly toward 1 (never past).
+pub fn knee(x: f32) -> f32 {
+    let a = x.abs();
+    if a <= KNEE {
+        return x;
+    }
+    x.signum() * (KNEE + (1.0 - KNEE) * ((a - KNEE) / (1.0 - KNEE)).tanh())
+}
+
 /// Places Mario's voice: `pan` -1 (left) .. 1 (right), `volume` 0..1. Equal-power panning.
 pub fn set_position(pan: f32, volume: f32) {
     let angle = (pan.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
@@ -113,6 +155,7 @@ fn open(device: &cpal::Device) -> Result<cpal::Stream, String> {
     let mut next = [0i16; 2];
     let mut engine = crate::kartengine::Engine::new();
     let mut sfx = crate::sfx::Mixer::new();
+    let mut leveller = Leveller::new(rate);
     let stream = device
         .build_output_stream(
             &config.into(),
@@ -136,10 +179,10 @@ fn open(device: &cpal::Device) -> Result<cpal::Stream, String> {
                     // (the kart's engine, where Mario is: he's in it)
                     let mono = mono + engine.sample(tone.as_ref(), rate);
                     // (the mod's own sounds, sfx.rs: the sword's, thunder, the hook's gas...)
-                    let mono = mono + sfx.sample(rate);
+                    let mono = leveller.run(mono + sfx.sample(rate));
                     for (c, s) in frame.iter_mut().enumerate() {
-                        // (hard to one side and close by it could go over: no clipping wrap)
-                        *s = (mono * if c % 2 == 0 { gl } else { gr }).clamp(-1.0, 1.0);
+                        // (hard to one side and close by it could go over: bent, not clipped)
+                        *s = knee(mono * if c % 2 == 0 { gl } else { gr });
                     }
                 }
             },
@@ -154,4 +197,55 @@ fn open(device: &cpal::Device) -> Result<cpal::Stream, String> {
         .map_err(|e| format!("could not open stream: {e}"))?;
     stream.play().map_err(|e| format!("play failed: {e}"))?;
     Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quiet_is_left_alone() {
+        let mut l = Leveller::new(48_000.0);
+        for _ in 0..4800 {
+            assert!((l.run(0.3) - 0.3).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_loud_stack_is_brought_down_but_stays_louder() {
+        let mut l = Leveller::new(48_000.0);
+        let mut last = 0.0;
+        for _ in 0..4800 {
+            last = l.run(1.4);
+        }
+        // levelled: well under what came in, still over the level, never past 1
+        assert!(last < 1.0 && last > LEVEL, "{last}");
+        let mut q = Leveller::new(48_000.0);
+        let mut quiet = 0.0;
+        for _ in 0..4800 {
+            quiet = q.run(0.4);
+        }
+        assert!(last > quiet);
+    }
+
+    #[test]
+    fn it_lets_go_after_a_peak() {
+        let mut l = Leveller::new(48_000.0);
+        for _ in 0..2400 {
+            l.run(1.5);
+        }
+        for _ in 0..48_000 {
+            l.run(0.0);
+        }
+        assert!((l.run(0.3) - 0.3).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_knee_never_goes_past_one() {
+        for x in [0.0, 0.5, 0.8, 0.9, 1.0, 2.0, 50.0] {
+            assert!(knee(x) <= 1.0 && knee(-x) >= -1.0);
+            assert!(knee(x) >= knee(x * 0.99) - 1e-6);
+        }
+        assert_eq!(knee(0.5), 0.5);
+    }
 }

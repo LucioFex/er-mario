@@ -372,16 +372,18 @@ pub fn hit(at: Vec3, from: Vec3, attack: Attack) {
                 sm64::sm64_play_sound_volume(SOUND_ACTION_PAT_BACK, loud * 0.6);
             }
         } else {
-            sm64::sm64_play_sound_global(SOUND_ACTION_HIT);
+            // (a heavy blow's crack, its thud and the wood under it: each a little under full, or
+            // the three at once drowned everything else)
+            sm64::sm64_play_sound_volume(SOUND_ACTION_HIT, 0.85);
         }
         if chomp {
             sm64::sm64_play_sound_volume(if pick < 0.5 { SOUND_METAL_STEP } else { SOUND_METAL_BONK }, 0.25 + 0.2 * loud);
         }
         if heavy {
-            sm64::sm64_play_sound_global(SOUND_HEAVY_LANDING);
+            sm64::sm64_play_sound_volume(SOUND_HEAVY_LANDING, 0.7);
         }
         if wood {
-            sm64::sm64_play_sound_global(SOUND_GENERAL_POUND_WOOD_POST);
+            sm64::sm64_play_sound_volume(SOUND_GENERAL_POUND_WOOD_POST, 0.6);
         }
         if coins > 0 {
             sm64::sm64_play_sound_volume(SOUND_GENERAL_COIN, 0.45);
@@ -575,7 +577,7 @@ pub fn cap_change(feet: Vec3, cap: Option<u8>) {
     ring(feet + Vec3::Y * 0.05, 2.2, 0.45, tint);
     burst(feet + Vec3::Y * 1.0, 5, Bit::Star);
     if cap.is_none() {
-        worker::call("cap off", |_| unsafe { sm64::sm64_play_sound_global(SOUND_GENERAL_SWISH_AIR) });
+        worker::call("cap off", |_| unsafe { sm64::sm64_play_sound_volume(SOUND_GENERAL_SWISH_AIR, 0.5) });
     }
 }
 
@@ -1069,8 +1071,8 @@ pub fn summon(hand: Vec3, out: bool) {
         burst(hand, 4, Bit::Star);
     }
     worker::call("hammer", move |_| unsafe {
-        sm64::sm64_play_sound_global(if out { SOUND_GENERAL_SHORT_STAR } else { SOUND_GENERAL_SWISH_AIR });
-        sm64::sm64_play_sound_global(SOUND_ACTION_SPIN);
+        sm64::sm64_play_sound_volume(if out { SOUND_GENERAL_SHORT_STAR } else { SOUND_GENERAL_SWISH_AIR }, 0.5);
+        sm64::sm64_play_sound_volume(SOUND_ACTION_SPIN, 0.45);
     });
 }
 
