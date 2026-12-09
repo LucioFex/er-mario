@@ -20,9 +20,35 @@ const FORGET: f32 = 4000.0;
 /// riding it along flung Mario ~40 m when a big box near a lift snapped round by 115 degrees.
 const SNAP_METRES: f32 = 1.0;
 const SNAP_DEGREES: f32 = 10.0;
+/// ...plus what a lift at its fastest covers in the time since the last look (a frame that
+/// hitched for 0.1 s saw a fast lift 2 m further on: read as a snap, the lift was dropped, Mario
+/// was left in the air and fell the whole shaft after it: SM64's fall from there is lethal)
+const SNAP_SPEED: f32 = 24.0;
+/// Most the object follows its body in one SM64 tick (metres; the rest comes on the next ticks),
+/// so a hitch's jump never reaches libsm64 as one big step: a platform that moves over 2 m in a tick
+/// doesn't carry Mario (platform_displacement.c), and over 1 m he walks off its edge
+const STEP_METRES: f32 = 1.5;
+/// Further behind than this the object is put on its body (it was moved, not driven)
+const LAG_METRES: f32 = 4.0;
 
-fn snapped(p0: Vec3, q0: Quat, p: Vec3, q: Quat) -> bool {
-    p0.distance(p) > SNAP_METRES || q0.angle_between(q).to_degrees() > SNAP_DEGREES
+fn snap_metres(dt: f32) -> f32 {
+    SNAP_METRES + SNAP_SPEED * dt.clamp(0.0, 0.5)
+}
+
+fn snapped(p0: Vec3, q0: Quat, p: Vec3, q: Quat, dt: f32) -> bool {
+    p0.distance(p) > snap_metres(dt) || q0.angle_between(q).to_degrees() > SNAP_DEGREES
+}
+
+/// Where the object goes this tick (SM64 units): at most `step` closer to `to`, or all the way
+/// when it's more than `lag` behind.
+fn step_toward(from: Vec3, to: Vec3, step: f32, lag: f32) -> Vec3 {
+    let d = to - from;
+    let len = d.length();
+    if len > lag || len <= step {
+        to
+    } else {
+        from + d * (step / len)
+    }
 }
 
 struct Tracked {
@@ -34,6 +60,8 @@ struct Tracked {
     mesh: std::sync::Arc<crate::havok_col::Mesh>,
     /// pose last tick
     last: (Vec3, Quat),
+    /// where the object is in SM64 (it follows `last` at a limited pace: STEP_METRES)
+    fed: Vec3,
 }
 
 #[derive(Default)]
@@ -41,6 +69,10 @@ pub struct Moving {
     /// static bodies near Mario and their transform when last queried
     watch: HashMap<u32, (Vec3, Quat, usize)>,
     tracked: HashMap<u32, Tracked>,
+    /// when `update` last ran
+    last_at: Option<std::time::Instant>,
+    /// SM64's world was re-centred: the objects go where their bodies are now, not at a pace
+    resync: bool,
 }
 
 fn sm(origin: [f32; 3], p: Vec3) -> Vec3 {
@@ -69,10 +101,21 @@ impl Moving {
         }
     }
 
+    /// SM64's world was re-centred on Mario (every object's SM64 place changes by thousands of units
+    /// at once): the objects stay, and next tick go to their bodies' new places in one step (a
+    /// platform that jumps that far doesn't carry Mario, platform_displacement.c). Deleting and
+    /// building them again left a lift's rider standing on a static copy for a couple of ticks, and
+    /// a fast lift going down left him behind.
+    pub fn recentred(&mut self) {
+        self.resync = true;
+    }
+
     /// Every tick. Returns true when the static collision must be rebuilt (a body became dynamic or
     /// went back to static).
     pub fn update(&mut self, h: &mut HavokCollision, origin: [f32; 3], mario: [f32; 3]) -> bool {
         h.refresh_bodies();
+        let now = std::time::Instant::now();
+        let dt = self.last_at.replace(now).map_or(1.0 / 30.0, |t| now.duration_since(t).as_secs_f32());
         let mut rebuild = false;
         // newly moving bodies -> surface objects
         let moved: Vec<u32> = self
@@ -87,7 +130,7 @@ impl Moving {
             .collect();
         for i in moved {
             let Some((p, q, shape)) = self.watch.remove(&i) else { continue };
-            if let Some((p1, q1)) = h.transform(i).filter(|(p1, q1)| snapped(p, q, *p1, *q1)) {
+            if let Some((p1, q1)) = h.transform(i).filter(|(p1, q1)| snapped(p, q, *p1, *q1, dt)) {
                 log(format!("moving: body #{i} snapped to a new pose, staying static ({p:.2?} {q:.3?} -> {p1:.2?} {q1:.3?})"));
                 self.watch.insert(i, (p1, q1, shape));
                 rebuild = true;
@@ -126,12 +169,13 @@ impl Moving {
             });
             if let Some(id) = id {
                 log(format!("moving: body #{i} is moving, now a surface object ({n} triangles, small closed mesh {})", mesh.small_closed()));
-                self.tracked.insert(i, Tracked { id, q0: q, shape: h.shape_of(i), mesh: mesh.clone(), last: (p, q) });
+                self.tracked.insert(i, Tracked { id, q0: q, shape: h.shape_of(i), mesh: mesh.clone(), last: (p, q), fed: center });
                 h.exclude.insert(i);
                 rebuild = true;
             }
         }
         // move tracked objects along with their bodies
+        let resync = self.resync;
         let mut moves = Vec::new();
         let mut forget = Vec::new();
         let mut snaps = Vec::new();
@@ -145,7 +189,7 @@ impl Moving {
                 forget.push(*i);
                 continue;
             };
-            if snapped(t.last.0, t.last.1, p, q) {
+            if snapped(t.last.0, t.last.1, p, q, dt) {
                 log(format!("moving: body #{i} snapped to a new pose, back to static ({:.2?} {:.3?} -> {p:.2?} {q:.3?})", t.last.0, t.last.1));
                 forget.push(*i);
                 snaps.push((*i, p, q, t.shape));
@@ -162,8 +206,12 @@ impl Moving {
                 continue;
             }
             let euler_rotation = platform_rotation(q * t.q0.inverse());
-            moves.push((t.id, sm64::SM64ObjectTransform { position: center.into(), euler_rotation }));
+            // (a hitch's jump comes over a few ticks, so Mario goes along instead of being left behind)
+            let step = (STEP_METRES / crate::scale()).min(150.0);
+            t.fed = if resync { center } else { step_toward(t.fed, center, step, LAG_METRES / crate::scale()) };
+            moves.push((t.id, sm64::SM64ObjectTransform { position: t.fed.into(), euler_rotation }));
         }
+        self.resync = false;
         if !moves.is_empty() {
             worker::call("object move", move |_| {
                 for (id, transform) in &moves {
@@ -245,6 +293,36 @@ fn platform_rotation(delta: Quat) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hitch_is_no_snap_but_a_teleport_is() {
+        let (q, a, b) = (Quat::IDENTITY, Vec3::ZERO, Vec3::new(0.0, -2.0, 0.0));
+        // 2 m in one normal tick: a teleport; in a 0.1 s hitch: a fast lift
+        assert!(snapped(a, q, b, q, 1.0 / 30.0));
+        assert!(!snapped(a, q, b, q, 0.1));
+        assert!(snapped(a, q, Vec3::new(0.0, -30.0, 0.0), q, 0.1));
+        // however long the wait, a tower-high jump is a teleport
+        assert!(snapped(a, q, Vec3::new(0.0, -32.0, 0.0), q, 5.0));
+    }
+
+    #[test]
+    fn the_object_follows_at_a_pace_and_catches_up() {
+        let (step, lag) = (150.0, 400.0);
+        let mut at = Vec3::ZERO;
+        let to = Vec3::new(0.0, -300.0, 0.0);
+        let mut ticks = 0;
+        while at != to {
+            let next = step_toward(at, to, step, lag);
+            assert!(next.distance(at) <= step + 1e-3, "never over a step");
+            at = next;
+            ticks += 1;
+        }
+        assert_eq!(ticks, 2);
+        // a lift keeping up with its body is moved exactly
+        assert_eq!(step_toward(Vec3::ZERO, Vec3::new(5.0, -57.0, 0.0), step, lag), Vec3::new(5.0, -57.0, 0.0));
+        // far behind: put on the body
+        assert_eq!(step_toward(Vec3::ZERO, Vec3::new(0.0, -900.0, 0.0), step, lag), Vec3::new(0.0, -900.0, 0.0));
+    }
 
     #[test]
     fn platform_rotation_matches_reflected_havok_in_all_axes() {

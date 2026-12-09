@@ -88,6 +88,13 @@ s32 check_fall_damage(struct MarioState *m, u32 hardFallAction) {
 
 #pragma GCC diagnostic pop
 
+    /* er-mario: landing on a moving platform (a lift: a surface object) hurts nothing. Off a fast lift
+     * going down he can't catch up with it (his fall tops out near 22 m/s), and the height he fell
+     * from is what the lift went down meanwhile: a lethal fall onto the very lift he stood on */
+    if (m->floor != NULL && m->floor->transform != NULL) {
+        return FALSE;
+    }
+
     if (m->action != ACT_TWIRLING && m->floor->type != SURFACE_BURNING) {
         if (m->vel[1] < -55.0f) {
             // er-mario: from very high up a fall is the end (in Elden Ring's cliffs he never died
