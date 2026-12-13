@@ -94,6 +94,17 @@ fn lerp_anchors(a: &Anchors, b: &Anchors, t: f32) -> Anchors {
     out
 }
 
+/// The log, when what's drawn changes: 0 on but nothing to anchor it to (the sim stopped), 1 on the
+/// weapon, 2 on his hands only (the weapon out of sight), 3 off.
+fn note(kind: u8, el: Element) {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static LAST: AtomicU8 = AtomicU8::new(3);
+    if LAST.swap(kind, Ordering::Relaxed) != kind {
+        let what = ["on but not drawn (no fresh anchors)", "drawn on the weapon and his hands", "drawn on his hands (the weapon out of sight)", "not drawn (off)"][kind as usize];
+        crate::log(format!("imbue look: {} {what}", el.name()));
+    }
+}
+
 /// Everything of the imbue's to draw now, as seen from `eye`.
 pub fn build(look: &mut Look, eye: &Eye, clock: f32) {
     if let Some(s) = crate::imbue::snap() {
@@ -114,14 +125,28 @@ pub fn build(look: &mut Look, eye: &Eye, clock: f32) {
             }
         }
         match s.el {
-            Element::Fire => fists(look, &s, &now, eye.pos, clock),
-            Element::Lightning => blade(look, &s, &now, eye.pos, clock),
-            Element::Frost => ice_hammer(look, &s, &now, eye.pos, clock),
-            Element::Blood => chomp(look, &s, &now, eye.pos, clock),
-            Element::Poison => rangs(look, &s, &now, eye.pos, clock),
+            Element::Fire => fists(look, &s, &now, eye.pos, clock, 1.0),
+            el => {
+                // the weapon's own look where it can be seen, and always the element round his
+                // hands too (fainter with the weapon lit): the sword put away in his gauntlet
+                // between blows, the Chomp off out of sight, it still shows it's on
+                let drawn = match el {
+                    Element::Lightning => blade(look, &s, &now, eye.pos, clock),
+                    Element::Frost => ice_hammer(look, &s, &now, eye.pos, clock),
+                    Element::Blood => chomp(look, &s, &now, eye.pos, clock),
+                    _ => rangs(look, &s, &now, eye.pos, clock),
+                };
+                fists(look, &s, &now, eye.pos, clock, if drawn { 0.55 } else { 1.0 });
+                note(if drawn { 1 } else { 2 }, el);
+            }
         }
+    } else if crate::imbue::on() {
+        note(0, crate::element::current());
     }
     let (flashes, accents) = crate::imbue::bursts();
+    if !crate::imbue::on() {
+        note(3, crate::element::current());
+    }
     for f in &flashes {
         flash(look, f, eye.pos, clock);
     }
@@ -133,9 +158,11 @@ pub fn build(look: &mut Look, eye: &Eye, clock: f32) {
 // ---- the weapons ----------------------------------------------------------------------------
 
 /// The fists on fire.
-fn fists(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
-    let st = s.strength;
-    let e = Element::Fire as usize;
+/// The element round his hands: the fists' fire (`k` 1), or any element's (`s.el`) round them with
+/// another weapon, fainter (`k` under 1) when the weapon itself is lit.
+fn fists(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32, k: f32) {
+    let st = s.strength * k;
+    let e = s.el as usize;
     for k in 0..2 {
         let h = a.hands[k];
         // (how it moves: from the trail, a tick apart)
@@ -171,6 +198,34 @@ fn fists(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
             let fade = ((speed - 2.5) / 5.0).min(1.0);
             tube(look, &pts, 4, eye, &|i| 0.06 * st * (1.0 - i as f32 / n as f32), &|i| rgba(mix(MID[e], DEEP[e], i as f32 / n as f32), 0.55 * fade * st * (1.0 - i as f32 / n as f32)));
         }
+        // (the element's own touch round a fist that isn't fire)
+        match s.el {
+            Element::Lightning => {
+                let beat = (clock * 18.0) as i32;
+                for i in 0..2 {
+                    let seed = beat * 11 + i * 7 + k as i32 * 3;
+                    arc(look, h, h + way(seed, 1, 0.2) * (0.18 + 0.12 * rnd(seed, 2)), seed, 0.04, 0.011 * st.max(0.3), eye, HOT[e], 0.95 * st);
+                }
+            }
+            Element::Frost => {
+                for i in 0..3 {
+                    crate::elemfx::crystal(look, h + way(k as i32 * 5 + i, 9, 0.3) * 0.06, 0.12 * st, way(k as i32 * 5 + i, 9, 0.3), clock + i as f32, eye, 0.85 * st);
+                }
+            }
+            Element::Blood => {
+                for i in 0..3 {
+                    let p = (clock * 1.4 + i as f32 * 0.33 + k as f32 * 0.5).fract();
+                    sphere(look, h - Vec3::Y * 0.5 * FALL * (p * 0.4).powi(2), 0.022 * st, 2, 4, false, eye, Quat::IDENTITY, &|_, _, _| rgba(MID[e], (1.0 - p) * st));
+                }
+            }
+            Element::Poison => {
+                for i in 0..2 {
+                    let p = (clock * 0.8 + i as f32 * 0.5 + k as f32 * 0.25).fract();
+                    crate::elemfx::bubble(look, h + Vec3::Y * p * 0.4 + way(i, 15, 0.0).with_y(0.0) * 0.08, 0.025 * st, eye, MID[e], (1.0 - p) * st);
+                }
+            }
+            Element::Fire => {}
+        }
         glow(look, h, 0.6 * st, MID[e], 0.5 * st);
     }
 }
@@ -196,13 +251,13 @@ fn arc(look: &mut Look, from: Vec3, to: Vec3, seed: i32, jag: f32, width: f32, e
 }
 
 /// The Star Sword crackling.
-fn blade(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
-    let Some((grip, tip)) = a.blade else { return };
+fn blade(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) -> bool {
+    let Some((grip, tip)) = a.blade else { return false };
     let st = s.strength;
     let e = Element::Lightning as usize;
     let along = tip - grip;
     if along.length_squared() < 0.01 {
-        return;
+        return false;
     }
     let from = grip + along * 0.12;
     // the core and its halo
@@ -236,6 +291,7 @@ fn blade(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
     for k in 0..3 {
         glow(look, from + (tip - from) * (0.2 + 0.35 * k as f32), 0.55 * st, MID[e], 0.4 * st);
     }
+    true
 }
 
 /// A box (half sides `h` along `axes`) of faces, only those turned to the eye.
@@ -258,8 +314,8 @@ fn boxed(look: &mut Look, c: Vec3, axes: [Vec3; 3], h: [f32; 3], eye: Vec3, col:
 }
 
 /// The hammer's head in a block of ice.
-fn ice_hammer(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
-    let (Some((grip, head)), Some((rot, size))) = (a.blade, a.hammer) else { return };
+fn ice_hammer(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) -> bool {
+    let (Some((grip, head)), Some((rot, size))) = (a.blade, a.hammer) else { return false };
     let st = s.strength;
     let e = Element::Frost as usize;
     let u = (head - grip).normalize_or(Vec3::Y);
@@ -296,11 +352,12 @@ fn ice_hammer(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
         crate::elemfx::shard(look, at, 0.035 * st, Quat::from_rotation_y(clock * 2.0 + i as f32), eye, (1.0 - p) * 0.8 * st);
     }
     glow(look, head, 1.0 * sc * st, MID[e], 0.4 * st);
+    true
 }
 
 /// The Chain Chomp bleeding darkness.
-fn chomp(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
-    let Some((ball, size)) = a.chomp else { return };
+fn chomp(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) -> bool {
+    let Some((ball, size)) = a.chomp else { return false };
     let st = s.strength;
     let e = Element::Blood as usize;
     let r = 0.36 * size.max(0.3);
@@ -343,14 +400,17 @@ fn chomp(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
         }
     }
     glow(look, ball, r * 4.0 * st, MID[e], 0.45 * st);
+    true
 }
 
 /// The boomerangs dripping venom.
-fn rangs(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
+fn rangs(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) -> bool {
     let st = s.strength;
     let e = Element::Poison as usize;
+    let mut any = false;
     for (k, r) in a.rangs.iter().enumerate() {
         let Some(p) = *r else { continue };
+        any = true;
         let k = k as i32;
         // the haze round it, wobbling
         sphere(look, p, 0.3 * st, 3, 7, false, eye, Quat::from_rotation_y(clock * 1.7), &|n, f, _| {
@@ -379,6 +439,7 @@ fn rangs(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
         }
         glow(look, p, 0.6 * st, MID[e], 0.45 * st);
     }
+    any
 }
 
 // ---- the flash and the blows ------------------------------------------------------------------

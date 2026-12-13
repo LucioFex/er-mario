@@ -151,7 +151,7 @@ impl Timer {
 }
 
 /// the anchors this old (s) are his no more (the sim stopped: a cutscene's follow mode)
-const STALE: f32 = 0.25;
+const STALE: f32 = 0.6;
 
 /// Where the weapon is (Elden Ring world, m), one SM64 tick's: what imbuefx.rs anchors the look to.
 #[derive(Clone, Copy, Debug)]
