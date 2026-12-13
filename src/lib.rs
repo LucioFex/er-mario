@@ -5682,7 +5682,8 @@ fn frame(data: &FD4TaskData) {
                 }
                 // the imbue's look (imbuefx.rs): where the weapon is this tick (this tick's parts, as
                 // they'll be drawn: squashed too)
-                if let Some(p) = parts.as_ref().filter(|_| imbue::on() && !m.dead && caps::active() != Some(caps::VANISH)) {
+                // (not on Mega Mario: its sizes are a man's, specks on a giant; the hum and the blows' share go on)
+                if let Some(p) = parts.as_ref().filter(|_| imbue::on() && !m.dead && caps::active() != Some(caps::VANISH) && !mega::active()) {
                     let feet = to_er(m.origin, state.position);
                     let feet = glam::Vec3::new(feet.0, feet.1, feet.2);
                     let er = |q: glam::Vec3| {
@@ -5696,7 +5697,7 @@ fn frame(data: &FD4TaskData) {
                     let squash = glam::Vec3::new(1.0 / k.sqrt(), k, 1.0 / k.sqrt());
                     let er = |q: glam::Vec3| {
                         let w = er(q);
-                        if (w - feet).length() < 1.6 { feet + (w - feet) * squash } else { w }
+                        if (w - feet).length() < 2.4 { feet + (w - feet) * squash } else { w }
                     };
                     let blade = swing.map(|s| {
                         let (g, h) = (er(s.grip), er(s.head));

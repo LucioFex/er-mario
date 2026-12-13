@@ -294,7 +294,7 @@ pub fn tick(i: &In) -> Option<u16> {
         log(format!("imbue: {} wore off, the next in {COOLDOWN} s", el.name()));
         crate::sfx::play(crate::sfx::Sfx::ImbueEnd, 0.3);
         crate::sfx::drone(None, 0.0);
-        return None;
+        s = state();
     }
     let on = s.timer.on(t);
     crate::sfx::drone(on.then_some(el as u8), s.timer.strength(t).max(0.25));

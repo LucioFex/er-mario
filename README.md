@@ -764,7 +764,7 @@ Thunder Rush, Frost Pillar, Blood Whirl, Venom Cyclone. RB out of a string is th
 
 ### Imbue (D-pad left)
 
-The POW Block is gone too. D-pad left **imbues the weapon in Mario's hand** with its element
+The POW Block is gone. D-pad left **imbues the weapon in Mario's hand** with its element
 (`src/imbue.rs`). It costs no coins: it lasts **20 s**, then needs **a minute** to recharge.
 
 **Activating it.** A tap starts a quick flourish: Mario spins once on the spot and thrusts the
@@ -789,13 +789,17 @@ something cuts the flourish short, the imbue still comes on.
 - Every blow is **5%** stronger. The ailments' ticks are not, and the element's build-up is unchanged.
 - Every blow lands with the element's accent in 3D and in sound: a fire burst, ice shards, a blood
   spray, a poison splash. With the sword, a bolt drops down onto the enemy with two arcs forking off it.
-- The weapon's moves play **10% faster**: the same moves, snappier.
+- The weapon's blows play **10% faster**, and every move squashes, stretches and leans **25%** more:
+  the same moves, snappier and more aggressive. The extra fades out with the look.
+- A blow that isn't part of a quick run nudges the camera in a touch.
 
 **Swapping and timing:**
 - It follows the weapon in hand. Swap with LB while it's on and the new weapon takes it at once,
   with a small flash.
 - A tap while it's on does nothing. While it recharges, a tap gives a dull buzz.
-- It fades out over its last 2 s and goes out with a fizz.
+- It fades out over its last 2 s (the hammer shrinking back with it) and goes out with a fizz.
+- As Mega Mario the look isn't drawn: it's sized for Mario, and would be specks on a giant. The
+  hum and the 5% go on.
 - Death or a load leaves it ready.
 
 The HUD, top left, shows the element's badge. While it's on, the badge pulses with its time
