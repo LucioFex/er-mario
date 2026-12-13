@@ -859,7 +859,7 @@ impl Player {
             anim_id,
             anim_frame,
             twist: eval(m.twist, tf, 0.0),
-            pitch: crate::imbue::flair(eval(m.pitch, tf, 0.0), 0.0),
+            pitch: crate::imbue::flair(id, eval(m.pitch, tf, 0.0), 0.0),
             roll: eval(m.roll, tf, 0.0),
             turn: eval(m.turn, tf, 0.0),
             aim: m.aim.contains(&t) as i32,
@@ -869,7 +869,7 @@ impl Player {
             hold: within(m.hold) as i32,
             land_ends: m.land_ends as i32,
             // (an imbued weapon's moves a touch more extreme: imbue.rs)
-            squash: crate::imbue::flair(eval(m.squash, tf, 1.0), 1.0),
+            squash: crate::imbue::flair(id, eval(m.squash, tf, 1.0), 1.0),
             dip: eval(m.dip, tf, 0.0),
             invulnerable: within(m.invulnerable) as i32,
             locked: within(m.locked) as i32,

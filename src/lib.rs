@@ -5691,6 +5691,13 @@ fn frame(data: &FD4TaskData) {
                     };
                     let shown = |i: usize| (p[i].scale > 0.05).then(|| feet + p[i].pos);
                     let weapon = weapons::current();
+                    // (the swing's grip and head from before the spring's squash: squashed like him)
+                    let k = engine_mario::spring_k();
+                    let squash = glam::Vec3::new(1.0 / k.sqrt(), k, 1.0 / k.sqrt());
+                    let er = |q: glam::Vec3| {
+                        let w = er(q);
+                        if (w - feet).length() < 1.6 { feet + (w - feet) * squash } else { w }
+                    };
                     let blade = swing.map(|s| {
                         let (g, h) = (er(s.grip), er(s.head));
                         // (the hammer drawn bigger round its grip: its head further out)
@@ -6492,7 +6499,10 @@ fn frame(data: &FD4TaskData) {
 
     // engine Mario: part poses in character space, applied to the skeleton by engine_mario::apply
     *engine_mario::POSE.lock().unwrap_or_else(|e| e.into_inner()) = match (&m.prev_parts, &m.parts) {
-        (Some(a), Some(b)) => Some(engine_mario::to_character(&engine_mario::crossfade(engine_mario::blend(a, b, alpha)), q)),
+        (Some(a), Some(b)) => {
+            engine_mario::set_alpha(alpha);
+            Some(engine_mario::to_character(&engine_mario::crossfade(engine_mario::blend(a, b, alpha)), q))
+        }
         (None, Some(b)) => Some(engine_mario::to_character(b, q)),
         _ => None,
     }

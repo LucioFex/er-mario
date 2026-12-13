@@ -53,7 +53,8 @@ fn rnd(a: i32, b: i32) -> f32 {
 /// A way out, round and up a little (`up` 0 level .. 1 straight up), the same for the same seed.
 fn way(seed: i32, i: i32, up: f32) -> Vec3 {
     let a = rnd(seed, i) * TAU;
-    let y = (rnd(seed, i + 101) * 2.0 - 1.0) * (1.0 - up) + up;
+    // (`up` below 0 leans it down the same way: -1 straight down)
+    let y = ((rnd(seed, i + 101) * 2.0 - 1.0) * (1.0 - up.abs()) + up).clamp(-1.0, 1.0);
     let r = (1.0 - y * y).max(0.0).sqrt();
     Vec3::new(a.cos() * r, y, a.sin() * r)
 }
@@ -96,7 +97,22 @@ fn lerp_anchors(a: &Anchors, b: &Anchors, t: f32) -> Anchors {
 /// Everything of the imbue's to draw now, as seen from `eye`.
 pub fn build(look: &mut Look, eye: &Eye, clock: f32) {
     if let Some(s) = crate::imbue::snap() {
-        let now = lerp_anchors(&s.prev, &s.cur, s.alpha);
+        let mut now = lerp_anchors(&s.prev, &s.cur, s.alpha);
+        // (a blend out of an animation's snap moves his hands a moment: the look with them,
+        // and what the right one holds)
+        let [(dl, _), (dr, turn)] = crate::engine_mario::hand_shift();
+        let right = now.hands[1];
+        now.hands[0] += dl;
+        now.hands[1] += dr;
+        let held = |p: Vec3| right + dr + turn * (p - right);
+        if let Some((g, h)) = now.blade {
+            now.blade = Some((held(g), held(h)));
+        }
+        for r in now.rangs.iter_mut().flatten() {
+            if r.distance(right) < 0.3 {
+                *r = held(*r);
+            }
+        }
         match s.el {
             Element::Fire => fists(look, &s, &now, eye.pos, clock),
             Element::Lightning => blade(look, &s, &now, eye.pos, clock),
@@ -474,6 +490,8 @@ mod tests {
             let d = way(3, i, 0.6);
             assert!((d.length() - 1.0).abs() < 1e-3);
             assert!(d.y >= 0.2 - 1e-3, "{d}");
+            let down = way(5, i, -0.5);
+            assert!((down.length() - 1.0).abs() < 1e-3 && down.y <= 1e-3, "{down}");
         }
     }
 

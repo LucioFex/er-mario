@@ -74,6 +74,7 @@ fn hammer_bone() -> Option<String> {
 }
 /// SM64's right hand part, and our peace-sign copy of it
 const RIGHT_HAND: usize = 9;
+const LEFT_HAND: usize = 6;
 const PEACE: usize = 20;
 /// Triangles SM64 draws for the right hand as a fist (the peace sign has more)
 pub const FIST_TRIANGLES: usize = 46;
@@ -112,8 +113,6 @@ fn squashed(a: Mat3) -> (f32, Mat3, Vec3) {
         return (g, a * (1.0 / g), Vec3::ONE);
     }
     let k = (a.row(1).length() / grow).clamp(0.5, 2.0);
-    // (SM64's own squash on him now: the spring stays out of it)
-    BODY_SQUASHED.store((k - 1.0).abs() >= 0.01, std::sync::atomic::Ordering::Relaxed);
     if (k - 1.0).abs() < 0.01 {
         return (grow, a * (1.0 / grow), Vec3::ONE);
     }
@@ -134,9 +133,6 @@ fn along_own_axes(r: Mat3, world: Vec3) -> Vec3 {
     Vec3::new(on(r.x_axis), on(r.y_axis), on(r.z_axis))
 }
 
-/// The last part decoded was squashed by SM64 (a move's own squash, er_moves.c).
-static BODY_SQUASHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 /// Smash-style life between the moves: a squash on landing, a stretch on take-off, sprung (it
 /// overshoots a little and settles), for all of him but a scripted move's own squash. `k` 1 is
 /// none; its speed. Game thread only.
@@ -154,7 +150,8 @@ const SPRING_DAMP: f32 = 0.42;
 /// round his feet; what's in his hands with him, not what's far off: a flying boomerang).
 pub fn spring(parts: &mut [PartPose; PARTS], was: u32, now: u32, fall: f32, rise: f32, own_squash: bool) {
     const AIR: u32 = 0x800;
-    let own_squash = own_squash || BODY_SQUASHED.load(std::sync::atomic::Ordering::Relaxed);
+    // (SM64's own squash on him this tick, a move's (er_moves.c): his pelvis's piece squashed)
+    let own_squash = own_squash || (parts[1].stretch - Vec3::ONE).abs().max_element() > 0.005;
     let mut s = SPRING.lock().unwrap_or_else(|e| e.into_inner());
     if own_squash {
         *s = Spring { k: 1.0, v: 0.0 };
@@ -203,15 +200,42 @@ pub fn squash_parts(parts: &mut [PartPose; PARTS], k: f32) {
 /// out over CUT_SECS instead, eased (the new one comes in fast and settles). Not into a blow (a
 /// strike stays crisp) nor a scripted move (it blends itself in, script.rs).
 const CUT_SECS: f32 = 0.085;
-/// a weapon part this near his right hand is held in it (m): the hammer's head is a metre out
-const HELD_REACH: f32 = 1.4;
+/// a weapon part whose grip (its place) is this near his right hand is in it (m): the hammer slung
+/// on his back, the Chain Chomp on its chain aren't
+const HELD_REACH: f32 = 0.15;
 static SHOWN: Mutex<Option<([PartPose; PARTS], std::time::Instant)>> = Mutex::new(None);
 static CUT: Mutex<Option<([PartPose; PARTS], std::time::Instant)>> = Mutex::new(None);
+
+/// How far a blend out of a snap has his hands from where the tick put them (left, right: the
+/// place, and the right one's turn): what's drawn on them goes with them (imbuefx.rs).
+static HAND_SHIFT: Mutex<[(Vec3, Quat); 2]> = Mutex::new([(Vec3::ZERO, Quat::IDENTITY); 2]);
+
+pub fn hand_shift() -> [(Vec3, Quat); 2] {
+    *HAND_SHIFT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The share of the way from the last SM64 tick's pose to the next one his pose is drawn at now
+/// (lib.rs sets it each frame): what's drawn on him uses the same.
+static ALPHA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn set_alpha(a: f32) {
+    ALPHA.store(a.clamp(0.0, 1.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn alpha() -> f32 {
+    f32::from_bits(ALPHA.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// The spring's squash now (1: none), for what's drawn on him (lib.rs: the imbue's anchors).
+pub fn spring_k() -> f32 {
+    SPRING.lock().unwrap_or_else(|e| e.into_inner()).k
+}
 
 /// Death, a respawn, a load: nothing of the blends and the spring kept.
 pub fn reset_fluid() {
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *CUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *HAND_SHIFT.lock().unwrap_or_else(|e| e.into_inner()) = [(Vec3::ZERO, Quat::IDENTITY); 2];
     *SPRING.lock().unwrap_or_else(|e| e.into_inner()) = Spring { k: 1.0, v: 0.0 };
 }
 
@@ -229,6 +253,7 @@ pub fn cut() {
 /// sign; the weapons pose themselves); kept as the pose shown.
 pub fn crossfade(pose: [PartPose; PARTS]) -> [PartPose; PARTS] {
     let mut out = pose;
+    let mut shift = [(Vec3::ZERO, Quat::IDENTITY); 2];
     let mut cut = CUT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((from, at)) = cut.as_ref() {
         let k = at.elapsed().as_secs_f32() / CUT_SECS;
@@ -244,9 +269,10 @@ pub fn crossfade(pose: [PartPose; PARTS]) -> [PartPose; PARTS] {
                 }
             }
             // (what's in his right hand goes with it, as held: the hammer, the sword, a boomerang;
-            // not what's far off, flying or on its chain)
+            // not what's on his back, flying or on its chain)
             let (h0, h1) = (pose[RIGHT_HAND], out[RIGHT_HAND]);
             let turn = (h1.rot * h0.rot.inverse()).normalize();
+            shift = [(out[LEFT_HAND].pos - pose[LEFT_HAND].pos, Quat::IDENTITY), (h1.pos - h0.pos, turn)];
             for i in HAMMER..PARTS {
                 if pose[i].scale > 0.05 && pose[i].pos.distance(h0.pos) < HELD_REACH {
                     out[i].pos = h1.pos + turn * (pose[i].pos - h0.pos);
@@ -256,6 +282,7 @@ pub fn crossfade(pose: [PartPose; PARTS]) -> [PartPose; PARTS] {
         }
     }
     drop(cut);
+    *HAND_SHIFT.lock().unwrap_or_else(|e| e.into_inner()) = shift;
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some((out, std::time::Instant::now()));
     out
 }

@@ -272,6 +272,10 @@ pub fn tick(i: &In) -> Option<u16> {
     let el = Element::of_weapon(weapon);
     let mut s = state();
     // (its clock runs with the ticks: a few at most at once, after a hitch)
+    // (his ticks counted from 0 again, a new Mario: a flash waiting for an old tick never comes)
+    if s.last_tick.is_some_and(|l| l.wrapping_sub(i.tick) < u32::MAX / 2 && l != i.tick) {
+        s.due = None;
+    }
     let step = s.last_tick.map_or(1, |l| i.tick.wrapping_sub(l).min(5));
     s.last_tick = Some(i.tick);
     s.clock += step as f32 / 30.0;
@@ -371,12 +375,13 @@ pub fn tempo(id: Option<u16>) -> f32 {
 
 /// A scripted move's curve while it's on: its swing from `rest` a little wider (FLAIR): the same
 /// moves, a touch more extreme, the squash deeper, the stretch taller.
-pub fn flair(v: f32, rest: f32) -> f32 {
-    if on() {
-        rest + (v - rest) * FLAIR
-    } else {
-        v
+pub fn flair(id: u16, v: f32, rest: f32) -> f32 {
+    if id == crate::script::IMBUE {
+        return v;
     }
+    let s = state();
+    // (fading with the look: no jump as it runs out mid-move)
+    rest + (v - rest) * (1.0 + (FLAIR - 1.0) * s.timer.strength(s.clock))
 }
 
 /// The hammer's size while it's a block of ice.
@@ -424,6 +429,10 @@ pub fn struck(attack: Attack, feet: Vec3, height: f32) {
         (el, quick)
     };
     let (el, quick) = el;
+    // (a blow that isn't one of a quick run: the camera nudged in a touch, the hit felt)
+    if !quick {
+        crate::lakitu::punch(0.025);
+    }
     crate::sfx::play(crate::sfx::Sfx::ImbueHit(el as u8), if quick { 0.18 } else { 0.32 });
 }
 
@@ -463,7 +472,8 @@ pub fn snap() -> Option<Snap> {
         strength: s.timer.strength(t),
         prev: s.prev.unwrap_or(cur),
         cur,
-        alpha: (at.elapsed().as_secs_f32() * 30.0).clamp(0.0, 1.0),
+        // (the sim's own share of the way to the next tick, as his pose is drawn: engine_mario.rs)
+        alpha: crate::engine_mario::alpha(),
         trail: s.trail.iter().copied().collect(),
     })
 }
