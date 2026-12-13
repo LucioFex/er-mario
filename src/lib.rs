@@ -86,8 +86,8 @@ mod save_backup;
 mod shove;
 mod paths;
 mod perf;
-mod pow;
-mod powfx;
+mod imbue;
+mod imbuefx;
 mod presses;
 mod revive;
 mod script;
@@ -2678,7 +2678,7 @@ fn frame(data: &FD4TaskData) {
                 }
             }
             let id = m.id;
-            pow::clear();
+            imbue::clear();
             momentum::lose();
             specials::clear();
             // (nothing of his left behind: flights, a ride, the star music)
@@ -3326,7 +3326,7 @@ fn frame(data: &FD4TaskData) {
         karting::clear();
         timing::clear();
         m.traps.clear();
-        pow::clear();
+        imbue::clear();
         momentum::lose();
         specials::clear();
         bat::clear();
@@ -3354,7 +3354,7 @@ fn frame(data: &FD4TaskData) {
         log(format!("respawned: recreating Mario (memory: {})", perf::memory()));
         m.moving.clear(&mut m.havok);
         let id = m.id;
-        pow::clear();
+        imbue::clear();
         momentum::lose();
         specials::clear();
         roll::clear();
@@ -3404,7 +3404,7 @@ fn frame(data: &FD4TaskData) {
             m.fire.shift_embers(glam::Vec3::from(d));
             reaction::shift(glam::Vec3::from(d));
             colossus::shift(glam::Vec3::from(d));
-            pow::shift(glam::Vec3::from(d));
+            imbue::shift(glam::Vec3::from(d));
             odm::shift(glam::Vec3::from(d));
             cannon::shift(glam::Vec3::from(d));
             karting::shift(glam::Vec3::from(d));
@@ -3456,6 +3456,8 @@ fn frame(data: &FD4TaskData) {
     // (the hammer's blows play quicker, the more so with its momentum: momentum.rs)
     let hammer_move = weapons::current() == weapons::HAMMER && (moves::hammer_action(m.state.action) || script::is_script(m.state.action));
     let titan = titan * momentum::pace(hammer_move);
+    // (an imbued weapon's moves play snappier: imbue.rs)
+    let titan = titan * imbue::tempo(script::is_script(m.state.action));
     m.acc += if paused { 0.0 } else { dt.min(0.25) * titan };
     let ticks_before = SM64_TICKS.load(Ordering::Relaxed);
     while m.acc >= 1.0 / 30.0 {
@@ -5202,6 +5204,10 @@ fn frame(data: &FD4TaskData) {
                 }
             }
             let hammer_swing = parts.as_mut().and_then(|p| hammer::pose(p, &state, &combo, hands_free && !busy_hands)).filter(|_| guarding.is_none());
+            // (imbued, it's a block of ice: bigger, imbue.rs)
+            if let Some(p) = parts.as_mut() {
+                p[engine_mario::HAMMER].scale *= imbue::hammer_size();
+            }
             // (the Chain Chomp's body hits like the hammer's head)
             let chomp_swing = parts.as_mut().and_then(|p| chomp::pose(p, &state, &combo, hands_free && !busy_hands));
             // (the blade only the sword's: a hammer move's pointing would draw it out of sight)
@@ -5333,6 +5339,41 @@ fn frame(data: &FD4TaskData) {
                     if !m.dead && caps::active() != Some(caps::VANISH) {
                         element::ambient(&at, m.ticks);
                     }
+                }
+                // the imbue's look (imbuefx.rs): where the weapon is this tick (this tick's parts)
+                if let Some(p) = parts.as_ref().filter(|_| imbue::on() && !m.dead) {
+                    let feet = to_er(m.origin, state.position);
+                    let feet = glam::Vec3::new(feet.0, feet.1, feet.2);
+                    let er = |q: glam::Vec3| {
+                        let h = to_er(m.origin, q.into());
+                        glam::Vec3::new(h.0, h.1, h.2)
+                    };
+                    let shown = |i: usize| (p[i].scale > 0.05).then(|| feet + p[i].pos);
+                    let weapon = weapons::current();
+                    let blade = swing.map(|s| {
+                        let (g, h) = (er(s.grip), er(s.head));
+                        // (the hammer drawn bigger round its grip: its head further out)
+                        (g, if weapon == weapons::HAMMER { g + (h - g) * imbue::hammer_size() } else { h })
+                    });
+                    let mut links = [None; engine_mario::CHAIN_LINKS];
+                    for (k, l) in links.iter_mut().enumerate() {
+                        *l = shown(engine_mario::CHAIN + k);
+                    }
+                    let mut rangs = [None; engine_mario::RANGS];
+                    for (k, r) in rangs.iter_mut().enumerate() {
+                        *r = shown(engine_mario::RANG + k);
+                    }
+                    imbue::anchor(imbue::Anchors {
+                        weapon,
+                        feet,
+                        hands: [feet + p[6].pos, feet + p[9].pos],
+                        hand_rot: [p[6].rot, p[9].rot],
+                        blade: blade.filter(|_| matches!(weapon, weapons::SWORD | weapons::HAMMER)),
+                        hammer: (weapon == weapons::HAMMER && p[engine_mario::HAMMER].scale > 0.05).then_some((p[engine_mario::HAMMER].rot, p[engine_mario::HAMMER].scale)),
+                        chomp: (weapon == weapons::CHOMP).then(|| shown(engine_mario::CHOMP).map(|c| (c, p[engine_mario::CHOMP].scale))).flatten(),
+                        links: if weapon == weapons::CHOMP { links } else { [None; engine_mario::CHAIN_LINKS] },
+                        rangs: if weapon == weapons::RANG { rangs } else { [None; engine_mario::RANGS] },
+                    });
                 }
                 {
                     let p = to_er(m.origin, state.position);
@@ -5596,14 +5637,14 @@ fn frame(data: &FD4TaskData) {
                 static DOWN_WAS: AtomicBool = AtomicBool::new(false);
                 let power_off = dpad[1] && !DOWN_WAS.swap(dpad[1], Ordering::Relaxed) && !MENU_OPEN.load(Ordering::Relaxed);
                 DOWN_WAS.store(dpad[1], Ordering::Relaxed);
-                // D-pad left: the POW Block (Part 17, pow.rs; Cappy's place)
+                // D-pad left: the imbue (Part 18, imbue.rs; the POW Block's place)
                 {
                     let feet = to_er(m.origin, state.position);
                     let free = gameplay && !MENU_OPEN.load(Ordering::Relaxed) && !lakitu::first_person() && !m.dead;
                     let allowed = free && !RIDING.load(Ordering::Relaxed) && !FOLLOWING.load(Ordering::Relaxed) && !mega::active() && !carry::holding() && !swing::holding() && !cannon::holds() && !karting::holds() && !bossride::active();
-                    let i = pow::In { held: dpad[2], allowed, playing: script::is_script(state.action), feet: glam::Vec3::new(feet.0, feet.1, feet.2), face_angle: state.face_angle, origin: m.origin, tick: m.ticks };
-                    if let Some(id) = pow::tick(&i, &mut m.combat, &player_ref.chr_ins) {
-                        // (in the air too: he hangs there for the punch)
+                    let i = imbue::In { held: dpad[2], allowed, feet: glam::Vec3::new(feet.0, feet.1, feet.2), tick: m.ticks };
+                    if let Some(id) = imbue::tick(&i) {
+                        // (in the air too: he hangs there for the flourish)
                         m.moves.queue(moves::Request::Script { id, air: state.action & 0x800 != 0, yaw: None }, m.ticks);
                     }
                 }
@@ -5658,6 +5699,19 @@ fn frame(data: &FD4TaskData) {
                     };
                     mega::tick(right, power_off, can_start, can_stay, || mega::room(feet, ray), id, state.action, feet, m.ticks)
                 };
+                // Smash-style life (engine_mario.rs): a squash on landing, a stretch on take-off
+                // (not over a scripted move's own squash, swimming, in the kart or dead), and an SM64
+                // animation's snap blended out over a moment (not into a blow: it stays crisp)
+                if let Some(p) = parts.as_mut() {
+                    const ACT_GROUP: u32 = 0x1C0;
+                    const SUBMERGED: u32 = 0x0C0;
+                    let own = script::is_script(state.action) || state.action & ACT_GROUP == SUBMERGED || m.dead || karting::holds() || mega::active();
+                    engine_mario::spring(p, m.state.action, state.action, -m.state.velocity[1], state.velocity[1], own);
+                }
+                const ATTACKING: u32 = 0x0080_0000;
+                if m.state.anim_id != state.anim_id && state.action & ATTACKING == 0 && !script::is_script(state.action) && !m.dead {
+                    engine_mario::cut();
+                }
                 m.prev_parts = m.parts.take();
                 m.parts = parts;
                 static PARTS_LOGGED: AtomicBool = AtomicBool::new(false);
@@ -6434,7 +6488,7 @@ fn frame(data: &FD4TaskData) {
 
     // engine Mario: part poses in character space, applied to the skeleton by engine_mario::apply
     *engine_mario::POSE.lock().unwrap_or_else(|e| e.into_inner()) = match (&m.prev_parts, &m.parts) {
-        (Some(a), Some(b)) => Some(engine_mario::to_character(&engine_mario::blend(a, b, alpha), q)),
+        (Some(a), Some(b)) => Some(engine_mario::to_character(&engine_mario::crossfade(engine_mario::blend(a, b, alpha)), q)),
         (None, Some(b)) => Some(engine_mario::to_character(b, q)),
         _ => None,
     }

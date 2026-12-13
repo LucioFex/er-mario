@@ -30,6 +30,14 @@ pub enum Sfx {
     Gas,
     /// the dark beam burning into someone
     BeamHit,
+    /// the weapon imbued (imbue.rs, element.rs's order): the "pium", a bright sweep up with the
+    /// element's grain over it
+    Imbue(u8),
+    /// an imbued blow landing: the element's own accent over the blow (a flame's whoosh, ice
+    /// cracking, a wet dark thud, bubbles popping, a zap)
+    ImbueHit(u8),
+    /// the imbue running out: a soft sweep down, fizzing
+    ImbueEnd,
 }
 
 /// A script move's sound (script.rs `sounds`) that's one of these, not SM64's: the tag in its top
@@ -103,6 +111,9 @@ pub fn render(kind: Sfx, seed: u32) -> Vec<f32> {
         Sfx::Thunder(big) => if big { 2.2 } else { 1.3 },
         Sfx::Gas => 0.32,
         Sfx::BeamHit => 0.12,
+        Sfx::Imbue(_) => 0.62,
+        Sfx::ImbueHit(_) => 0.26,
+        Sfx::ImbueEnd => 0.45,
     };
     let n = (secs * RATE) as usize;
     let mut out = Vec::with_capacity(n);
@@ -163,8 +174,34 @@ pub fn render(kind: Sfx, seed: u32) -> Vec<f32> {
                 let pop = (TAU * 85.0 * t).sin() * (-t / 0.03).exp();
                 (low * 0.9 + pop * 0.6) * (1.0 - smooth(k))
             }
+            Sfx::Imbue(el) => {
+                // the "pium": a tone swept up fast and settling high, a shimmer of noise round it,
+                // and under it the element's grain; in quick, out slow
+                let f = (380.0 + 1500.0 * smooth(k / 0.35)) * detune;
+                brown += TAU * f / RATE;
+                let tone = brown.sin() * 0.55 + (brown * 2.0).sin() * 0.18;
+                let (_, shimmer) = a.step(noise.next(), f * 2.2, 1.4);
+                let grain = imbue_grain(el, t, &mut noise, &mut b, detune);
+                let env = smooth(t / 0.025) * (1.0 - smooth((k - 0.25) / 0.75));
+                (tone + shimmer * 0.5 + grain * 0.8) * env
+            }
+            Sfx::ImbueHit(el) => {
+                let env = smooth(t / 0.004) * (1.0 - smooth(k));
+                imbue_grain(el, t, &mut noise, &mut b, detune) * env * 1.4
+            }
+            Sfx::ImbueEnd => {
+                // a sweep down, the noise thinning to a fizz
+                let f = (1300.0 - 900.0 * smooth(k)) * detune;
+                brown += TAU * f / RATE;
+                let (_, fizz) = a.step(noise.next(), 5200.0 - 2500.0 * k, 1.2);
+                (brown.sin() * 0.35 + fizz * 0.6 * (1.0 - k)) * smooth(t / 0.02) * (1.0 - smooth(k))
+            }
         };
         out.push(s);
+    }
+    // (the imbue's: brought up to near full, its volume set where it's played)
+    if matches!(kind, Sfx::Imbue(_) | Sfx::ImbueHit(_) | Sfx::ImbueEnd) {
+        return loud(out);
     }
     // (never past full scale)
     let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
@@ -173,6 +210,149 @@ pub fn render(kind: Sfx, seed: u32) -> Vec<f32> {
         out.iter_mut().for_each(|s| *s *= k);
     }
     out
+}
+
+/// An element's grain at `t` s into a sound (element.rs's order: fire, frost, blood, poison,
+/// lightning): what an imbued blow adds, and what the "pium" carries.
+fn imbue_grain(el: u8, t: f32, noise: &mut Noise, f: &mut Svf, detune: f32) -> f32 {
+    match el {
+        // fire: a whoosh, a band of noise falling, a crackle in it
+        0 => {
+            let (_, band) = f.step(noise.next(), (1900.0 - 1300.0 * (t / 0.2).min(1.0)) * detune, 1.3);
+            let crackle = if noise.next() > 0.93 { noise.next() * 1.6 } else { 0.0 };
+            band * 1.4 + crackle * (-t / 0.12).exp()
+        }
+        // frost: ice cracking, bright and dry, with a short glassy glint (no ringing)
+        1 => {
+            let (_, crack) = f.step(noise.next(), 6400.0 * detune, 1.6);
+            let glint = (TAU * 2600.0 * detune * t).sin() * (-t / 0.025).exp() * 0.5;
+            crack * (-t / 0.05).exp() * 1.8 + glint
+        }
+        // blood: a deep wet thud, the noise under it squelching
+        2 => {
+            let thud = (TAU * (48.0 + 70.0 * (-t / 0.03).exp()) * t).sin() * (-t / 0.09).exp();
+            let (low, _) = f.step(noise.next(), 520.0 + 300.0 * (TAU * 22.0 * t).sin(), 0.9);
+            thud * 1.1 + low * 1.4 * (-t / 0.1).exp()
+        }
+        // poison: bubbles popping, a few blips rising in pitch
+        3 => {
+            let mut s = 0.0;
+            for (i, at) in [0.0f32, 0.045, 0.09, 0.15].iter().enumerate() {
+                let u = t - at;
+                if u > 0.0 {
+                    let fr = (320.0 + 140.0 * i as f32) * detune * (1.0 + 2.5 * u / 0.05);
+                    s += (TAU * fr * u).sin() * (-u / 0.03).exp();
+                }
+            }
+            let (_, band) = f.step(noise.next(), 900.0, 1.5);
+            s * 0.7 + band * 0.3 * (-t / 0.1).exp()
+        }
+        // lightning: a zap, a buzz through a band with crackling over it
+        _ => {
+            let buzz = if (t * 118.0 * detune).fract() < 0.5 { 1.0 } else { -1.0 };
+            let (_, band) = f.step(buzz + noise.next() * 0.6, 2300.0, 1.1);
+            let crackle = if noise.next() > 0.9 { noise.next() * 1.4 } else { 0.0 };
+            (band * 1.2 + crackle) * (-t / 0.11).exp()
+        }
+    }
+}
+
+/// The imbue's hum (imbue.rs): which element's (255 none) and how loud (f32 bits), set by the game
+/// thread, synthesized sample by sample by the mixer, gliding to the level asked for.
+static DRONE_EL: AtomicU32 = AtomicU32::new(255);
+static DRONE_LEVEL: AtomicU32 = AtomicU32::new(0);
+
+/// The hum of `el` (element.rs's order) at `level` (0-1, soft: the mixer keeps it low), or none.
+pub fn drone(el: Option<u8>, level: f32) {
+    if let Some(e) = el {
+        DRONE_EL.store(e as u32, Ordering::Relaxed);
+    }
+    DRONE_LEVEL.store(if el.is_some() { level.clamp(0.0, 1.0) } else { 0.0 }.to_bits(), Ordering::Relaxed);
+}
+
+/// the hum's loudness at level 1 (under everything: a background), and each element's brought to
+/// the same (measured: the_imbue_hums_softly_then_goes_quiet, about 0.018 RMS each)
+const DRONE_GAIN: f32 = 0.07;
+const DRONE_TRIM: [f32; 5] = [0.19, 1.7, 1.35, 1.5, 0.65];
+
+/// The hum's own state on the audio thread.
+struct Drone {
+    level: f32,
+    phase: f32,
+    t: f32,
+    noise: Noise,
+    a: Svf,
+    b: Svf,
+    brown: f32,
+    pop: f32,
+    pop_f: f32,
+}
+
+impl Drone {
+    fn new() -> Drone {
+        Drone { level: 0.0, phase: 0.0, t: 0.0, noise: Noise(0x2545_F491), a: Svf::default(), b: Svf::default(), brown: 0.0, pop: 0.0, pop_f: 400.0 }
+    }
+
+    /// The next sample at RATE.
+    fn sample(&mut self) -> f32 {
+        let want = f32::from_bits(DRONE_LEVEL.load(Ordering::Relaxed));
+        // (in over 0.3 s, out over 0.8 s)
+        let rate = if want > self.level { 1.0 / (0.3 * RATE) } else { 1.0 / (0.8 * RATE) };
+        self.level += (want - self.level).clamp(-rate, rate);
+        if self.level < 1e-4 {
+            return 0.0;
+        }
+        self.t += 1.0 / RATE;
+        let t = self.t;
+        let n = self.noise.next();
+        let el = DRONE_EL.load(Ordering::Relaxed);
+        let s = match el {
+            // fire: a low roar of brown noise, crackles popping in it
+            0 => {
+                self.brown = (self.brown + n * 0.06) * 0.997;
+                let (low, _) = self.a.step(self.brown, 380.0, 0.9);
+                let crackle = if self.noise.next() > 0.9992 { 1.0 } else { 0.0 };
+                self.pop = self.pop * 0.993 + crackle;
+                let (_, c) = self.b.step(self.noise.next() * self.pop, 3200.0, 1.4);
+                low * 3.0 + c * 0.8
+            }
+            // frost: a high cold hiss, its shimmer slowly swelling
+            1 => {
+                let (_, band) = self.a.step(n, 6000.0 + 900.0 * (t * 0.7).sin(), 1.2);
+                band * (0.7 + 0.3 * (t * 3.1).sin())
+            }
+            // blood: a slow heartbeat (two beats) over a dark rumble
+            2 => {
+                let beat = t % 1.0;
+                let pulse = |u: f32| if u > 0.0 { (TAU * 46.0 * u).sin() * (-u / 0.07).exp() } else { 0.0 };
+                let (low, _) = self.a.step(n, 160.0, 0.8);
+                pulse(beat) + pulse(beat - 0.22) * 0.7 + low * 1.2
+            }
+            // poison: bubbles now and then, a murmur under them
+            3 => {
+                if self.noise.next() > 0.99985 {
+                    self.pop = 1.0;
+                    self.pop_f = 260.0 + 380.0 * (self.noise.next() * 0.5 + 0.5);
+                }
+                self.pop *= 0.9993;
+                self.phase += TAU * self.pop_f * (1.0 + 1.5 * (1.0 - self.pop)) / RATE;
+                let (low, _) = self.a.step(n, 300.0, 1.0);
+                self.phase.sin() * self.pop * 0.9 + low * 1.0
+            }
+            // lightning: an electric buzz flickering, crackles over it
+            _ => {
+                self.phase = (self.phase + 100.0 / RATE).fract();
+                let saw = self.phase * 2.0 - 1.0;
+                let flicker = 0.75 + 0.25 * (t * 37.0).sin() * (t * 5.3).sin();
+                let (low, _) = self.a.step(saw, 1100.0, 1.0);
+                let crackle = if self.noise.next() > 0.9994 { 1.0 } else { 0.0 };
+                self.pop = self.pop * 0.99 + crackle;
+                let (_, c) = self.b.step(n * self.pop, 4200.0, 1.3);
+                low * flicker * 0.9 + c * 0.9
+            }
+        };
+        s * self.level * DRONE_GAIN * DRONE_TRIM[(el as usize).min(4)]
+    }
 }
 
 /// Brought up to near full scale (0.95 at its peak).
@@ -346,11 +526,15 @@ pub fn play(kind: Sfx, volume: f32) {
 /// The audio thread's side: the sounds playing.
 pub struct Mixer {
     voices: Vec<(Vec<f32>, f32, f32)>,
+    drone: Drone,
+    /// (the hum made at RATE, read at the device's rate: where in it, the last two samples)
+    drone_pos: f32,
+    drone_last: (f32, f32),
 }
 
 impl Mixer {
     pub fn new() -> Mixer {
-        Mixer { voices: Vec::new() }
+        Mixer { voices: Vec::new(), drone: Drone::new(), drone_pos: 0.0, drone_last: (0.0, 0.0) }
     }
 
     /// Before a buffer: what's been asked for since (not waiting if the game thread holds it).
@@ -367,11 +551,18 @@ impl Mixer {
 
     /// The next output sample at the device's `rate`.
     pub fn sample(&mut self, rate: f32) -> f32 {
-        if self.voices.is_empty() {
-            return 0.0;
-        }
         let step = RATE / rate;
-        let mut sum = 0.0;
+        // the imbue's hum (made at RATE, read at the device's)
+        self.drone_pos += step;
+        while self.drone_pos >= 1.0 {
+            self.drone_pos -= 1.0;
+            self.drone_last = (self.drone_last.1, self.drone.sample());
+        }
+        let hum = self.drone_last.0 + (self.drone_last.1 - self.drone_last.0) * self.drone_pos;
+        if self.voices.is_empty() {
+            return hum;
+        }
+        let mut sum = hum;
         for (samples, pos, volume) in &mut self.voices {
             let i = *pos as usize;
             if let (Some(&a), Some(&b)) = (samples.get(i), samples.get(i + 1)) {
@@ -389,7 +580,11 @@ impl Mixer {
 mod tests {
     use super::*;
 
-    const ALL: [Sfx; 9] = [Sfx::Swing(0), Sfx::Swing(2), Sfx::Hit(0), Sfx::Hit(1), Sfx::Hit(2), Sfx::Thunder(false), Sfx::Thunder(true), Sfx::Gas, Sfx::BeamHit];
+    const ALL: [Sfx; 20] = [
+        Sfx::Swing(0), Sfx::Swing(2), Sfx::Hit(0), Sfx::Hit(1), Sfx::Hit(2), Sfx::Thunder(false), Sfx::Thunder(true), Sfx::Gas, Sfx::BeamHit,
+        Sfx::Imbue(0), Sfx::Imbue(1), Sfx::Imbue(2), Sfx::Imbue(3), Sfx::Imbue(4),
+        Sfx::ImbueHit(0), Sfx::ImbueHit(1), Sfx::ImbueHit(2), Sfx::ImbueHit(3), Sfx::ImbueHit(4), Sfx::ImbueEnd,
+    ];
 
     fn rms(s: &[f32]) -> f32 {
         (s.iter().map(|x| x * x).sum::<f32>() / s.len().max(1) as f32).sqrt()
@@ -520,6 +715,28 @@ mod tests {
                 wav.extend_from_slice(&((x.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
             }
             std::fs::write(format!("{dir}/{name}.wav"), wav).unwrap();
+        }
+    }
+
+    /// Each element's hum sounds, soft (a background under everything), and dies away when it's off.
+    #[test]
+    fn the_imbue_hums_softly_then_goes_quiet() {
+        for el in 0..5u8 {
+            let mut d = Drone::new();
+            DRONE_EL.store(el as u32, Ordering::Relaxed);
+            DRONE_LEVEL.store(1.0f32.to_bits(), Ordering::Relaxed);
+            let s: Vec<f32> = (0..(RATE * 2.0) as usize).map(|_| d.sample()).collect();
+            let r = rms(&s[s.len() / 2..]);
+            let peak = s.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+            eprintln!("hum {el}: rms {r:.4} peak {peak:.3}");
+            assert!(s.iter().all(|x| x.is_finite()));
+            if std::env::var("HUM_MEASURE").is_ok() {
+                continue;
+            }
+            assert!(r > 0.012 && r < 0.025 && peak < 0.15, "hum {el}: rms {r} peak {peak}");
+            DRONE_LEVEL.store(0.0f32.to_bits(), Ordering::Relaxed);
+            let tail: Vec<f32> = (0..RATE as usize).map(|_| d.sample()).collect();
+            assert!(rms(&tail[tail.len() - 1000..]) < 1e-4, "hum {el} still on");
         }
     }
 

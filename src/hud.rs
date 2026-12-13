@@ -1382,8 +1382,8 @@ thread_local! {
 /// screen warming as a big one fills it, all fire inside one.
 fn draw_fire(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], size: [f32; 2], fire: &crate::fx::FireFx, rubble: &[crate::fx::Rock], bolts: &[crate::fx::Bolt], ours: bool) {
     let special = ours && crate::specials::snap().is_some();
-    let pow = ours && crate::pow::snap().is_some();
-    if fire.is_empty() && rubble.is_empty() && bolts.is_empty() && !special && !pow {
+    let imbued = ours && crate::imbue::shows();
+    if fire.is_empty() && rubble.is_empty() && bolts.is_empty() && !special && !imbued {
         return;
     }
     let Some(view) = View::now(size) else { return };
@@ -1402,9 +1402,9 @@ fn draw_fire(dl: &imgui::draw_list::DrawListMut<'_>, textures: &[TextureId], siz
         if special {
             crate::specialfx::build(look, &eye, crate::flame::clock());
         }
-        // (the POW Block and its wave: 3D too)
-        if pow {
-            crate::powfx::build(look, &eye, crate::flame::clock());
+        // (the imbued weapon, its flash and its blows: 3D too)
+        if imbued {
+            crate::imbuefx::build(look, &eye, crate::flame::clock());
         }
         // (the light on the ground first, under all the rest)
         let under = look.under.len();
@@ -1844,11 +1844,11 @@ impl ImguiRenderLoop for Overlay {
         let mut caps = crate::caps::hud();
         let (mega_ready, mega_on) = crate::mega::hud();
         caps[2] = mega_ready;
-        // (the POW Block, D-pad left: drawn by itself below, the caps' bar is its recharge)
-        let (pow_left, pow_fill) = crate::pow::hud();
-        caps[0] = pow_fill;
+        // (the imbue, D-pad left: drawn by itself below, the caps' bar is its recharge)
+        let (imbue_el, imbue_left, imbue_fill) = crate::imbue::hud();
+        caps[0] = imbue_fill;
         {
-            let worn = if mega_on { Some(2) } else if crate::pow::active() { Some(0) } else { crate::caps::active() };
+            let worn = if mega_on { Some(2) } else if imbue_left.is_some() { Some(0) } else { crate::caps::active() };
             let s = 20.0 * px;
             // (under the lives, coins and stars counters, which take the top 31 SM64 pixels)
             let (x0, y0) = (22.0 * px, 38.0 * px);
@@ -1860,28 +1860,19 @@ impl ImguiRenderLoop for Overlay {
                 let grow = if on { s * 0.12 * (1.0 + (t * 8.0).sin()) } else { 0.0 };
                 let alpha = if on || ready >= 1.0 { 1.0 } else { 0.35 };
                 if i == 0 {
-                    // the POW Block: a blue block with its name, a pip for each hit left in it
-                    // (the HUD's own, flat UI like the other icons), the bar its recharge
-                    let a = if pow_left > 0 { 1.0 } else { 0.35 };
-                    let (p0, p1) = ([x - grow, y0 - grow], [x + s + grow, y0 + s + grow]);
-                    dl.add_rect(p0, p1, [0.05, 0.15, 0.6, a]).filled(true).rounding(s * 0.12).build();
-                    dl.add_rect([p0[0] + px * 1.5, p0[1] + px * 1.5], [p1[0] - px * 1.5, p1[1] - px * 1.5], [0.2, 0.45, 1.0, a]).filled(true).rounding(s * 0.1).build();
-                    let g = s * 0.3;
-                    for (k, ch) in "POW".chars().enumerate() {
-                        if let Some(id) = glyph_for(ch) {
-                            let gx = x + s * 0.05 + k as f32 * g * 0.95;
-                            dl.add_image(textures[id], [gx, y0 + s * 0.2], [gx + g, y0 + s * 0.2 + g]).col([1.0, 1.0, 1.0, a]).build();
-                        }
-                    }
-                    for k in 0..crate::pow::MAX_USES {
-                        let c = [x + s * (0.25 + 0.25 * k as f32), y0 + s * 0.78];
-                        let col = if k < pow_left { [1.0, 1.0, 0.85, a] } else { [0.0, 0.05, 0.3, 0.7] };
-                        dl.add_circle(c, px * 1.7, col).filled(true).build();
-                    }
-                    if pow_left < crate::pow::MAX_USES {
+                    // the imbue: the element in hand's badge (the HUD's own, flat UI like the other
+                    // icons), lit and pulsing while on with its time draining under it, dim with
+                    // the recharge filling while it waits
+                    let a = if imbue_left.is_some() || ready >= 1.0 { 1.0 } else { 0.4 };
+                    element_badge(&dl, textures, [x + s * 0.5, y0 + s * 0.5], s * 0.5 + grow * 0.5, imbue_el, a, t);
+                    let (fill, col) = match imbue_left {
+                        Some(left) => (left, { let c = imbue_el.tint(); [c[0], c[1], c[2], 0.95] }),
+                        None => (ready, [0.75, 0.75, 0.75, 0.8]),
+                    };
+                    if fill < 1.0 || imbue_left.is_some() {
                         let bar = [x, y0 + s + px * 2.0];
                         dl.add_rect(bar, [x + s, bar[1] + px * 2.0], [0.0, 0.0, 0.0, 0.6]).filled(true).build();
-                        dl.add_rect(bar, [x + s * ready.clamp(0.0, 1.0), bar[1] + px * 2.0], [0.4, 0.7, 1.0, 0.9]).filled(true).build();
+                        dl.add_rect(bar, [x + s * fill.clamp(0.0, 1.0), bar[1] + px * 2.0], col).filled(true).build();
                     }
                     continue;
                 }

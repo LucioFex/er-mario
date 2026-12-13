@@ -98,6 +98,141 @@ pub struct PartPose {
     pub stretch: Vec3,
 }
 
+/// A part's matrix (column vectors: its axes in the world, model scale taken out) split into its
+/// own size (`grow`: a punching fist's), its turn and the body's squash on its piece (along its
+/// own axes). The body's squash is the same in every part: up by `k` and across by 1/sqrt(k)
+/// (er_moves.c), so the size is the cube root of the matrix's determinant (the squash keeps the
+/// volume) and the squash's `k` how much more than that its world up row is.
+fn squashed(a: Mat3) -> (f32, Mat3, Vec3) {
+    let det = a.determinant().abs();
+    let grow = det.cbrt();
+    if !grow.is_finite() || grow < 0.1 {
+        let g = (a.x_axis.length() + a.y_axis.length() + a.z_axis.length()) / 3.0;
+        let g = if g.is_finite() && g > 0.1 { g } else { 1.0 };
+        return (g, a * (1.0 / g), Vec3::ONE);
+    }
+    let k = (a.row(1).length() / grow).clamp(0.5, 2.0);
+    if (k - 1.0).abs() < 0.01 {
+        return (grow, a * (1.0 / grow), Vec3::ONE);
+    }
+    let across = 1.0 / k.sqrt();
+    let world = Vec3::new(across, k, across);
+    // (its turn: the squash taken out of each world row)
+    let r = Mat3::from_cols(a.x_axis / (world * grow), a.y_axis / (world * grow), a.z_axis / (world * grow));
+    (grow, r, along_own_axes(r, world))
+}
+
+/// A squash `world` along the world's axes on a piece turned by `r` (its axes the columns): how
+/// much along each of its own axes (near enough: what a scale along its own axes can show).
+fn along_own_axes(r: Mat3, world: Vec3) -> Vec3 {
+    let on = |axis: Vec3| {
+        let axis = axis.normalize_or(Vec3::Y);
+        (axis * axis * world * world).element_sum().sqrt()
+    };
+    Vec3::new(on(r.x_axis), on(r.y_axis), on(r.z_axis))
+}
+
+/// Smash-style life between the moves: a squash on landing, a stretch on take-off, sprung (it
+/// overshoots a little and settles), for all of him but a scripted move's own squash. `k` 1 is
+/// none; its speed. Game thread only.
+struct Spring {
+    k: f32,
+    v: f32,
+}
+static SPRING: Mutex<Spring> = Mutex::new(Spring { k: 1.0, v: 0.0 });
+/// the spring's stiffness (rad/s) and damping: a bounce about a fifth of a second long
+const SPRING_W: f32 = 30.0;
+const SPRING_DAMP: f32 = 0.42;
+
+/// After an SM64 tick (`was` / `now` his actions, `fall` his speed down the tick before, SM64
+/// units a tick): his body squashed and stretched by the landing or take-off (`parts` this tick's,
+/// round his feet; what's in his hands with him, not what's far off: a flying boomerang).
+pub fn spring(parts: &mut [PartPose; PARTS], was: u32, now: u32, fall: f32, rise: f32, own_squash: bool) {
+    const AIR: u32 = 0x800;
+    let mut s = SPRING.lock().unwrap_or_else(|e| e.into_inner());
+    if own_squash {
+        *s = Spring { k: 1.0, v: 0.0 };
+        return;
+    }
+    if was & AIR != 0 && now & AIR == 0 {
+        // (landing: the harder, the lower)
+        let hard = ((fall - 12.0) / 60.0).clamp(0.0, 1.0);
+        s.v -= 3.4 + 4.2 * hard;
+    } else if was & AIR == 0 && now & AIR != 0 && rise > 15.0 {
+        s.v += 4.0;
+    }
+    // (a few small steps: steady)
+    let dt = 1.0 / 30.0 / 4.0;
+    for _ in 0..4 {
+        let acc = -SPRING_W * SPRING_W * (s.k - 1.0) - 2.0 * SPRING_DAMP * SPRING_W * s.v;
+        s.v += acc * dt;
+        s.k += s.v * dt;
+    }
+    s.k = s.k.clamp(0.75, 1.25);
+    if (s.k - 1.0).abs() < 0.004 && s.v.abs() < 0.05 {
+        *s = Spring { k: 1.0, v: 0.0 };
+        return;
+    }
+    let k = s.k;
+    drop(s);
+    squash_parts(parts, k);
+}
+
+/// His whole body squashed up by `k` (across by 1/sqrt k) round his feet: the parts' places and
+/// their pieces; what's in his hands with them (within reach), not what's far off.
+pub fn squash_parts(parts: &mut [PartPose; PARTS], k: f32) {
+    let across = 1.0 / k.sqrt();
+    let world = Vec3::new(across, k, across);
+    for p in parts.iter_mut().skip(1) {
+        if p.pos.length() > 1.6 {
+            continue;
+        }
+        p.pos *= world;
+        let r = Mat3::from_quat(p.rot);
+        p.stretch *= along_own_axes(r, world);
+    }
+}
+
+/// Smash-style: SM64 snaps to a new animation in one tick; the pose shown a moment before is blended
+/// out over CUT_SECS instead, eased (the new one comes in fast and settles). Not into a blow (a
+/// strike stays crisp) nor a scripted move (it blends itself in, script.rs).
+const CUT_SECS: f32 = 0.085;
+static SHOWN: Mutex<Option<[PartPose; PARTS]>> = Mutex::new(None);
+static CUT: Mutex<Option<([PartPose; PARTS], std::time::Instant)>> = Mutex::new(None);
+
+/// His animation just changed (lib.rs): from the pose shown now.
+pub fn cut() {
+    let shown = *SHOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(from) = shown {
+        *CUT.lock().unwrap_or_else(|e| e.into_inner()) = Some((from, std::time::Instant::now()));
+    }
+}
+
+/// The pose to show this frame, out of a cut's blend (his body: the parts, the eyes, the peace
+/// sign; the weapons pose themselves); kept as the pose shown.
+pub fn crossfade(pose: [PartPose; PARTS]) -> [PartPose; PARTS] {
+    let mut out = pose;
+    let mut cut = CUT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((from, at)) = cut.as_ref() {
+        let k = at.elapsed().as_secs_f32() / CUT_SECS;
+        if k >= 1.0 {
+            *cut = None;
+        } else {
+            let w = 1.0 - (1.0 - k).powi(3);
+            for i in 1..HAMMER {
+                if from[i].pos.distance(pose[i].pos) < BLEND_JUMP {
+                    out[i].pos = from[i].pos.lerp(pose[i].pos, w);
+                    out[i].rot = from[i].rot.slerp(pose[i].rot, w);
+                    out[i].stretch = from[i].stretch.lerp(pose[i].stretch, w);
+                }
+            }
+        }
+    }
+    drop(cut);
+    *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
+    out
+}
+
 /// Part poses relative to Mario from one SM64 tick's matrices; None if the layout is unexpected.
 pub fn relative_parts(mats: &[f32], count: i32, mario: [f32; 3], eye_cell: u8, peace: bool) -> Option<[PartPose; PARTS]> {
     if (count as usize) < SM64_PARTS || mats.len() < SM64_PARTS * 16 {
@@ -110,10 +245,12 @@ pub fn relative_parts(mats: &[f32], count: i32, mario: [f32; 3], eye_cell: u8, p
         let a = Mat3::from_cols(Vec3::new(m[0], m[1], m[2]), Vec3::new(m[4], m[5], m[6]), Vec3::new(m[8], m[9], m[10]))
             * (1.0 / MODEL_SCALE);
         // SM64 grows the fist on a punch and the foot on a kick (up to 3x): that scale is in the
-        // matrix on top of the model scale
-        let grow = (a.x_axis.length() + a.y_axis.length() + a.z_axis.length()) / 3.0;
-        p.scale = if grow.is_finite() && grow > 0.1 { grow } else { 1.0 };
-        let q = Quat::from_mat3(&(a * (1.0 / p.scale))).normalize();
+        // matrix on top of the model scale; and a move's squash (er_moves.c) squashes his whole
+        // body (up `k`, across 1/sqrt k) on top of that: each part's piece squashed with it
+        let (grow, rot, stretch) = squashed(a);
+        p.scale = grow;
+        p.stretch = stretch;
+        let q = Quat::from_mat3(&rot).normalize();
         // SM64 is mirrored on X: S R S
         p.rot = Quat::from_xyzw(q.x, -q.y, -q.z, q.w);
         let t = Vec3::new(m[12] - mario[0], m[13] - mario[1], m[14] - mario[2]) * crate::scale();
@@ -161,6 +298,11 @@ pub fn blend(a: &[PartPose; PARTS], b: &[PartPose; PARTS], t: f32) -> [PartPose;
             out[i].pos = if chomp { round_hand(a, b, i, t) } else { a[i].pos.lerp(b[i].pos, t) };
             out[i].rot = a[i].rot.slerp(b[i].rot, t);
             out[i].stretch = a[i].stretch.lerp(b[i].stretch, t);
+            // (a fist growing on a punch, a weapon popping out: smooth between the ticks too; not
+            // the hand and the peace sign, which swap in one go)
+            if i != RIGHT_HAND && i != PEACE {
+                out[i].scale = a[i].scale + (b[i].scale - a[i].scale) * t;
+            }
         }
     }
     out
@@ -1124,5 +1266,58 @@ mod tests {
         // turned upside down about the root: the head end goes below it
         let flip = follow_root(pose, rest, (rest.0, Quat::from_rotation_z(std::f32::consts::PI)), 1.0);
         assert!(flip.0.y < rest.0.y);
+    }
+
+    /// A part's matrix with a fist's grow and the body's squash on it comes apart into the three:
+    /// its size, its turn untouched, the squash along its own axes.
+    #[test]
+    fn a_squashed_part_comes_apart() {
+        use super::{along_own_axes, squashed};
+        use glam::Mat3;
+        let turn = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(0.4);
+        let r = Mat3::from_quat(turn);
+        for (k, grow) in [(1.0f32, 1.0f32), (0.8, 1.0), (1.2, 2.5), (0.7, 1.5)] {
+            let across = 1.0 / k.sqrt();
+            let world = Mat3::from_diagonal(Vec3::new(across, k, across));
+            let (g, rot, stretch) = squashed(world * r * grow);
+            assert!((g - grow).abs() < 1e-3, "grow {g} for {grow}");
+            assert!(Quat::from_mat3(&rot).normalize().angle_between(turn) < 1e-3, "turn kept at k {k}");
+            let want = if (k - 1.0).abs() < 0.01 { Vec3::ONE } else { along_own_axes(r, Vec3::new(across, k, across)) };
+            assert!(stretch.distance(want) < 1e-3, "{stretch} vs {want}");
+        }
+        // (a piece standing straight up takes the squash along its up)
+        let s = along_own_axes(Mat3::IDENTITY, Vec3::new(1.2, 0.7, 1.2));
+        assert!((s.y - 0.7).abs() < 1e-5 && (s.x - 1.2).abs() < 1e-5);
+    }
+
+    /// A landing squashes him, springs past straight a little and settles; a take-off stretches.
+    #[test]
+    fn a_landing_squashes_then_settles() {
+        use super::{spring, PartPose, PARTS};
+        let mut lowest: f32 = 1.0;
+        let mut highest: f32 = 1.0;
+        let head = |p: &[PartPose; PARTS]| p[3].pos.y;
+        let fresh = || {
+            let mut p = [PartPose { rot: Quat::IDENTITY, pos: Vec3::ZERO, scale: 1.0, stretch: Vec3::ONE }; PARTS];
+            p[3].pos = Vec3::new(0.0, 1.0, 0.0);
+            p
+        };
+        spring(&mut fresh(), 0, 0, 0.0, 0.0, true);
+        for t in 0..30 {
+            let mut p = fresh();
+            let (was, now) = if t == 0 { (0x800, 0) } else { (0, 0) };
+            spring(&mut p, was, now, 70.0, 0.0, false);
+            lowest = lowest.min(head(&p));
+            highest = highest.max(head(&p));
+            if t == 29 {
+                assert!((head(&p) - 1.0).abs() < 0.01, "settled: {}", head(&p));
+            }
+        }
+        assert!(lowest < 0.9 && lowest > 0.75, "squashed to {lowest}");
+        assert!(highest > 1.0 && highest < 1.08, "overshoots a little: {highest}");
+        let mut p = fresh();
+        spring(&mut p, 0, 0x800, 0.0, 40.0, false);
+        assert!(head(&p) > 1.0, "a take-off stretches");
+        spring(&mut fresh(), 0, 0, 0.0, 0.0, true);
     }
 }

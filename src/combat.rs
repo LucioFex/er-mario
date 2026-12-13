@@ -2617,6 +2617,14 @@ fn take_share(handle: &FieldInsHandle, attack: Attack, scale: f32) -> Option<boo
         let h = ph.hit_height.max(ph.chr_hit_height);
         crate::stormblade::struck(glam::Vec3::new(ph.position.0, ph.position.1, ph.position.2), if h.is_finite() && h > 0.3 { h } else { 1.8 });
     }
+    // the imbue (D-pad left, imbue.rs): every blow a little harder, landing with its element
+    let imbued = crate::imbue::damage(attack);
+    if imbued > 1.0 {
+        pct *= imbued;
+        let ph = &chr.modules.physics;
+        let h = ph.hit_height.max(ph.chr_hit_height);
+        crate::imbue::struck(attack, glam::Vec3::new(ph.position.0, ph.position.1, ph.position.2), if h.is_finite() && h > 0.3 { h } else { 1.8 });
+    }
     // the vault's backstab (odm.rs): his blows on one he just leapt over, from behind it
     let behind = crate::odm::behind_bonus(handle);
     if behind > 1.0 && !attack.status() && !attack.continuous() {

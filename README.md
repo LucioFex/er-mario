@@ -88,7 +88,7 @@ On top of SM64's own moves, Mario gets a hack and slash move set (new libsm64 ac
 | B between air blows | With an enemy in the air, the air dash comes back after each blow (3 per jump) |
 | D-pad up | Wing cap, on a tap: it comes on as the button is let go (recharges in about 55 s). Held half a second: the [portable cannon](#portable-cannon) |
 | D-pad right | **Mega Mushroom** (see below); with a Star banked, held half a second: [Star Power](#star-power) |
-| D-pad left | **[POW Block](#pow-block-d-pad-left)**: punches a block over his head, a shockwave on the ground |
+| D-pad left | **[Imbue](#imbue-d-pad-left)**: the weapon in hand takes its element for 20 s (a minute's recharge after) |
 
 **Weapons (LB).** A tap of LB takes the next weapon: fists, [Star Sword](#star-sword), hammer,
 Chain Chomp, boomerang. Held, LB is the [guard](#l1-guard-weapon-arts-and-specials) (every weapon's);
@@ -709,7 +709,7 @@ close and risky hits.
 | Fists' new moves | — | Hundred-hand flurry **1%** a jab ×10 + **6%** uppercut; bullet straight (X held) **11%** / full **15%** (it sends a regular enemy flying, it lands alive); heavy hook **12.5%**; meteor punch **7%**; dropkick **8%** (flies off too); WALL! **+30%** of the blow |
 | Hammer, Chomp, boomerang new moves | — | Hammer charge **7%** + slam **16%**; hammer leap (X held) **21%** / full **30%** in its quake; a volley hammer **5%** (three); comet **10%** + ring **5.5%**; Chomp rush **5.5%**, ram (X held) **5.5%** on each in the line, full + **8%** for its last bite; frenzy **1.7%** a bite ×5 + **4.5%**; skim **2.3%** a pass |
 | L2 roll | — | Rolling into one **3.8%** (small ones bowled up, medium ones knocked down), tackle **6.8%** (launches), wall kick strike **9%**; ring-out landing **8-40%** by the drop, a 16 m drop or an abyss finishes a regular enemy |
-| POW Block | — | **3%** to every enemy on the ground within 9 m (regular ones popped up, a big stance blow; bosses ×0.6 of the damage) |
+| Imbue | — | Every blow **×1.05** for 20 s (not the ailments' ticks) |
 | RB element strikes | — | Flame Knuckle **10%**, Thunder Rush **10%**, Frost Pillar **12%**, Blood Whirl **7%** a hit, Venom Cyclone **4%** a hit (then each weapon's own tuning below) |
 | Weapon Arts (L1 + X or Y) | — | Volcano Kick **13%** + landing **6%**, Lightning Lance **12%**, Avalanche **13%** ×2, Wrecking Ball **13%** ×2, Twin Fang **7%** ×3 (bosses ×1.3) |
 | Specials (L1 + R1) | — | **3-6%** a pulse (every 0.27 s, by the B level), the last burst **10%** |
@@ -762,19 +762,58 @@ spikes, cracks of blood, poison geysers). With Star Power on, L1 + R1 is still t
 **RB in a string** is no fireball but the weapon's **element strike**, once a string: Flame Knuckle,
 Thunder Rush, Frost Pillar, Blood Whirl, Venom Cyclone. RB out of a string is the fireball as ever.
 
-### POW Block (D-pad left)
+### Imbue (D-pad left)
 
-Cappy is gone. D-pad left is Mario Bros.' **POW Block**: Mario punches straight up, a blue block
-with P O W on its sides pops in over his head, and he hits it from below. The ground shakes: a
-shockwave rolls out to **9 m** and every enemy standing on it takes **3%** and a heavy stance blow,
-so the regular ones are toppled and popped up into the air (bosses take a little less). Enemies
-already in the air (juggled, flying, thrown) feel nothing: POW only shakes the ground. It works on
-foot or in the air (he hangs there for the punch).
+The POW Block is gone too. D-pad left **imbues the weapon in Mario's hand** with its element
+(`src/imbue.rs`). It costs no coins: it lasts **20 s**, then needs **a minute** to recharge.
 
-The block has **3 hits** in it and shrinks with each one (100%, 75%, 50% of its size); it wins one
-back every **15 s**, up to three. With none left D-pad left is a dull buzz and nothing else. The
-HUD's blue POW icon, top left, shows the hits left as pips and the recharge as a bar. The block and
-its wave are real 3D, not sprites (`src/powfx.rs`). The log says `pow: ...`.
+**Activating it.** A tap starts a quick flourish: Mario spins once on the spot and thrusts the
+weapon overhead. At the top comes the "pium":
+- a shell of the element bursts off him, with a pillar of light and rings on the ground;
+- the element's own spray flies out: flames, ice crystals, dark flames, bubbles or bolts;
+- a callout names it: BLAZING FISTS!, GLACIER HAMMER!, BLOOD CHOMP!, VENOM RANG! or THUNDER BLADE!;
+- a rising sweep sounds, the pad rumbles and the camera punches in.
+
+The flourish works in the air too (he hangs there) and he can't be hit through its flash. Even if
+something cuts the flourish short, the imbue still comes on.
+
+| Weapon | Looks like (all 3D, `src/imbuefx.rs`) | Hums |
+|---|---|---|
+| Fists | Fire. Flames lick off both fists (swept back as they fly), white-hot hearts, embers rising, a ribbon of flame behind a punch | a low roar with crackles |
+| Star Sword | Lightning. A white-blue core runs the blade's length in a halo, three arcs crackle up and down it at once, sparks leap off, and now and then an arc runs down to the ground. More than Storm Blade, and both show together | an electric buzz |
+| Hammer | Frost. Its head is sealed in a massive block of clear ice with a frosted heart, crystals jutting off the corners, frost spilling off and snow falling. The hammer is drawn 12% bigger | a cold hiss |
+| Chain Chomp | Blood. A crimson rim, tongues of black-red flame, blood dripping, the chain's links glowing, a dark smear behind it as it flies | a slow heartbeat |
+| Boomerang | Poison. A green haze round each one, in his hand or flying, venom dripping, bubbles rising, a toxic trail | bubbling |
+
+**While it's on:**
+- Every blow is **5%** stronger. The ailments' ticks are not, and the element's build-up is unchanged.
+- Every blow lands with the element's accent in 3D and in sound: a fire burst, ice shards, a blood
+  spray, a poison splash. With the sword, a bolt drops down onto the enemy with two arcs forking off it.
+- The weapon's moves play **10% faster**: the same moves, snappier.
+
+**Swapping and timing:**
+- It follows the weapon in hand. Swap with LB while it's on and the new weapon takes it at once,
+  with a small flash.
+- A tap while it's on does nothing. While it recharges, a tap gives a dull buzz.
+- It fades out over its last 2 s and goes out with a fizz.
+- Death or a load leaves it ready.
+
+The HUD, top left, shows the element's badge. While it's on, the badge pulses with its time
+draining in a bar under it; while it recharges, the badge is dim and the bar fills. The log says
+`imbue: ...`.
+
+### Smash-style fluidity
+
+- **The squash shows on his body.** A move's squash and stretch squashed Mario's whole body in
+  SM64, but only the places of his parts came through to Elden Ring. Each piece now takes the
+  squash too (`engine_mario::squashed`).
+- **Landings and take-offs spring.** Mario squashes on landing (more the harder he lands),
+  stretches on a jump's take-off, overshoots a little and settles. This doesn't apply during a
+  scripted move, which has its own squash, nor while swimming, in the kart or as Mega Mario.
+- **No more snapping between animations.** SM64 snaps to a new animation in one tick; now the
+  pose shown a moment before blends out over 85 ms, eased. Blows are excepted and stay crisp.
+- **A fist growing on a punch** and a weapon popping out now grow smoothly between ticks, not in
+  30 Hz steps.
 
 ### Fixes
 
@@ -969,7 +1008,7 @@ replaces this fork's DLL with the original one.
 | B | | Dash: a quick lunge where the stick points (ahead without it), invulnerable; X at its end: dash strike; A out of it. Mid-string toward another enemy: freeflow. With the [Star Sword](#star-sword) it is the Star Step / Star Trick (parry, Phantom Cut, blink); with the hammer the guard (heavy roll with the stick pushed); with the boomerang the glide in the air; with the Chain Chomp the dash, as the fists' |
 | A just before an enemy's blow | | Mikiri stomp |
 | RB (hold) | | Fireball, charged 1 / 2 / 4 s; held 10 s, a giant one that sweeps enemies along and blows up; held 20 s, the sun, which leaves lava pools. With the hammer the ice rocket punch, the Chain Chomp the dark beam, the boomerang the poison sweep (each with its 10 s giant, see [Elements](#elements)); with the Star Sword its lightning (the skyward strike, the Zeus throw in the air, held 10 s the storm cloud) |
-| D-pad | | Left [POW Block](#pow-block-d-pad-left), up Wing cap (a tap; held 0.5 s, the [portable cannon](#portable-cannon)), right Mega Mushroom (held 0.5 s with a Star: Star Power), down takes the cap off (and interact) |
+| D-pad | | Left [Imbue](#imbue-d-pad-left), up Wing cap (a tap; held 0.5 s, the [portable cannon](#portable-cannon)), right Mega Mushroom (held 0.5 s with a Star: Star Power), down takes the cap off (and interact) |
 | R3 | | Parry; with LT held, the grab |
 | RT | Middle mouse button | The hook (see above), with LT held it pulls the enemy to Mario. Then X on a small one: home run; RT on another: tether. On a medium one: tapped the zip-kick, held the vault. On a big one: the [Attack on Titan hook](#attack-on-titan-hook) (stick orbits, B gas, X strikes, right stick changes the bone, A after a hit re-anchors). Held as it catches a spot high up (or one ahead and above): the rope (stick pumps, A held climbs, B held lowers, RT up lets go with the swing's speed; X lets go too). In the open with nothing above, a sky anchor; in the air a tap of RT is enough (then RT again lets go). Let go just past the low point: PERFECT! (×1.25) |
 | LT on the ground | K | The [roll](#l2-parkour-the-roll): L2 again boosts it, A long jump, X tackle, B dash. With A and the stick still: backflip |
