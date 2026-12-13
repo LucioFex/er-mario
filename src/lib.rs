@@ -2679,6 +2679,7 @@ fn frame(data: &FD4TaskData) {
             }
             let id = m.id;
             imbue::clear();
+            engine_mario::reset_fluid();
             momentum::lose();
             specials::clear();
             // (nothing of his left behind: flights, a ride, the star music)
@@ -3327,6 +3328,7 @@ fn frame(data: &FD4TaskData) {
         timing::clear();
         m.traps.clear();
         imbue::clear();
+            engine_mario::reset_fluid();
         momentum::lose();
         specials::clear();
         bat::clear();
@@ -3355,6 +3357,7 @@ fn frame(data: &FD4TaskData) {
         m.moving.clear(&mut m.havok);
         let id = m.id;
         imbue::clear();
+            engine_mario::reset_fluid();
         momentum::lose();
         specials::clear();
         roll::clear();
@@ -3457,7 +3460,7 @@ fn frame(data: &FD4TaskData) {
     let hammer_move = weapons::current() == weapons::HAMMER && (moves::hammer_action(m.state.action) || script::is_script(m.state.action));
     let titan = titan * momentum::pace(hammer_move);
     // (an imbued weapon's moves play snappier: imbue.rs)
-    let titan = titan * imbue::tempo(script::is_script(m.state.action));
+    let titan = titan * imbue::tempo(script::is_script(m.state.action).then_some(m.combo.action_arg as u16));
     m.acc += if paused { 0.0 } else { dt.min(0.25) * titan };
     let ticks_before = SM64_TICKS.load(Ordering::Relaxed);
     while m.acc >= 1.0 / 30.0 {
@@ -5340,41 +5343,6 @@ fn frame(data: &FD4TaskData) {
                         element::ambient(&at, m.ticks);
                     }
                 }
-                // the imbue's look (imbuefx.rs): where the weapon is this tick (this tick's parts)
-                if let Some(p) = parts.as_ref().filter(|_| imbue::on() && !m.dead) {
-                    let feet = to_er(m.origin, state.position);
-                    let feet = glam::Vec3::new(feet.0, feet.1, feet.2);
-                    let er = |q: glam::Vec3| {
-                        let h = to_er(m.origin, q.into());
-                        glam::Vec3::new(h.0, h.1, h.2)
-                    };
-                    let shown = |i: usize| (p[i].scale > 0.05).then(|| feet + p[i].pos);
-                    let weapon = weapons::current();
-                    let blade = swing.map(|s| {
-                        let (g, h) = (er(s.grip), er(s.head));
-                        // (the hammer drawn bigger round its grip: its head further out)
-                        (g, if weapon == weapons::HAMMER { g + (h - g) * imbue::hammer_size() } else { h })
-                    });
-                    let mut links = [None; engine_mario::CHAIN_LINKS];
-                    for (k, l) in links.iter_mut().enumerate() {
-                        *l = shown(engine_mario::CHAIN + k);
-                    }
-                    let mut rangs = [None; engine_mario::RANGS];
-                    for (k, r) in rangs.iter_mut().enumerate() {
-                        *r = shown(engine_mario::RANG + k);
-                    }
-                    imbue::anchor(imbue::Anchors {
-                        weapon,
-                        feet,
-                        hands: [feet + p[6].pos, feet + p[9].pos],
-                        hand_rot: [p[6].rot, p[9].rot],
-                        blade: blade.filter(|_| matches!(weapon, weapons::SWORD | weapons::HAMMER)),
-                        hammer: (weapon == weapons::HAMMER && p[engine_mario::HAMMER].scale > 0.05).then_some((p[engine_mario::HAMMER].rot, p[engine_mario::HAMMER].scale)),
-                        chomp: (weapon == weapons::CHOMP).then(|| shown(engine_mario::CHOMP).map(|c| (c, p[engine_mario::CHOMP].scale))).flatten(),
-                        links: if weapon == weapons::CHOMP { links } else { [None; engine_mario::CHAIN_LINKS] },
-                        rangs: if weapon == weapons::RANG { rangs } else { [None; engine_mario::RANGS] },
-                    });
-                }
                 {
                     let p = to_er(m.origin, state.position);
                     blown::tick(id, &state, glam::Vec3::new(p.0, p.1, p.2));
@@ -5711,6 +5679,42 @@ fn frame(data: &FD4TaskData) {
                 const ATTACKING: u32 = 0x0080_0000;
                 if m.state.anim_id != state.anim_id && state.action & ATTACKING == 0 && !script::is_script(state.action) && !m.dead {
                     engine_mario::cut();
+                }
+                // the imbue's look (imbuefx.rs): where the weapon is this tick (this tick's parts, as
+                // they'll be drawn: squashed too)
+                if let Some(p) = parts.as_ref().filter(|_| imbue::on() && !m.dead && caps::active() != Some(caps::VANISH)) {
+                    let feet = to_er(m.origin, state.position);
+                    let feet = glam::Vec3::new(feet.0, feet.1, feet.2);
+                    let er = |q: glam::Vec3| {
+                        let h = to_er(m.origin, q.into());
+                        glam::Vec3::new(h.0, h.1, h.2)
+                    };
+                    let shown = |i: usize| (p[i].scale > 0.05).then(|| feet + p[i].pos);
+                    let weapon = weapons::current();
+                    let blade = swing.map(|s| {
+                        let (g, h) = (er(s.grip), er(s.head));
+                        // (the hammer drawn bigger round its grip: its head further out)
+                        (g, if weapon == weapons::HAMMER { g + (h - g) * imbue::hammer_size() } else { h })
+                    });
+                    let mut links = [None; engine_mario::CHAIN_LINKS];
+                    for (k, l) in links.iter_mut().enumerate() {
+                        *l = shown(engine_mario::CHAIN + k);
+                    }
+                    let mut rangs = [None; engine_mario::RANGS];
+                    for (k, r) in rangs.iter_mut().enumerate() {
+                        *r = shown(engine_mario::RANG + k);
+                    }
+                    imbue::anchor(imbue::Anchors {
+                        weapon,
+                        feet,
+                        hands: [feet + p[6].pos, feet + p[9].pos],
+                        hand_rot: [p[6].rot, p[9].rot],
+                        blade: blade.filter(|_| matches!(weapon, weapons::SWORD | weapons::HAMMER)),
+                        hammer: (weapon == weapons::HAMMER && p[engine_mario::HAMMER].scale > 0.05).then_some((p[engine_mario::HAMMER].rot, p[engine_mario::HAMMER].scale)),
+                        chomp: (weapon == weapons::CHOMP).then(|| shown(engine_mario::CHOMP).map(|c| (c, p[engine_mario::CHOMP].scale))).flatten(),
+                        links: if weapon == weapons::CHOMP { links } else { [None; engine_mario::CHAIN_LINKS] },
+                        rangs: if weapon == weapons::RANG { rangs } else { [None; engine_mario::RANGS] },
+                    });
                 }
                 m.prev_parts = m.parts.take();
                 m.parts = parts;

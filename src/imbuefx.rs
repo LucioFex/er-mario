@@ -130,15 +130,15 @@ fn fists(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
         let speed = vel.length();
         let back = if speed > 0.5 { -vel / speed * (speed / 6.0).min(1.0) } else { Vec3::ZERO };
         // the heart, white-hot
-        sphere(look, h, 0.075 * st, 3, 6, false, eye, Quat::IDENTITY, &|_, f, _| rgba(mix(MID[e], HOT[e], f), 0.55 * st));
+        sphere(look, h, 0.095 * st, 3, 6, false, eye, Quat::IDENTITY, &|_, f, _| rgba(mix(MID[e], HOT[e], f), 0.55 * st));
         // the tongues, licking up (swept back as the fist flies)
         for i in 0..7 {
             let fl = 0.5 + 0.5 * (clock * (11.0 + i as f32 * 1.7) + i as f32 * 2.1).sin();
             let out = way(k as i32 * 31 + i, 3, 0.2) * 0.05;
             let axis = (Vec3::Y * 1.0 + out * 6.0 + back * 1.6).normalize_or(Vec3::Y);
-            let len = (0.13 + 0.14 * fl + 0.1 * (speed / 8.0).min(1.0)) * st;
+            let len = (0.17 + 0.18 * fl + 0.12 * (speed / 8.0).min(1.0)) * st;
             let col = if i % 3 == 0 { mix(HOT[e], MID[e], 0.3) } else { mix(MID[e], DEEP[e], 0.25 * (i % 2) as f32) };
-            cone(look, h + out, axis, len, 0.042 * st, rgba(col, 0.78 * st));
+            cone(look, h + out, axis, len, 0.055 * st, rgba(col, 0.8 * st));
         }
         // embers rising off it
         for i in 0..5 {
@@ -155,7 +155,7 @@ fn fists(look: &mut Look, s: &Snap, a: &Anchors, eye: Vec3, clock: f32) {
             let fade = ((speed - 2.5) / 5.0).min(1.0);
             tube(look, &pts, 4, eye, &|i| 0.06 * st * (1.0 - i as f32 / n as f32), &|i| rgba(mix(MID[e], DEEP[e], i as f32 / n as f32), 0.55 * fade * st * (1.0 - i as f32 / n as f32)));
         }
-        glow(look, h, 0.45 * st, MID[e], 0.5 * st);
+        glow(look, h, 0.6 * st, MID[e], 0.5 * st);
     }
 }
 
@@ -403,7 +403,7 @@ fn flash(look: &mut Look, f: &Flash, eye: Vec3, clock: f32) {
             Element::Lightning => arc(look, c, out, (clock * 20.0) as i32 + i, 0.15 * big, 0.02 * big, eye, if i % 2 == 0 { HOT[e] } else { MID[e] }, a),
         }
     }
-    glow(look, c, (1.5 + 3.0 * t) * big, MID[e], a * 0.9);
+    glow(look, c, (1.5 + 3.0 * t) * big, MID[e], a * 0.7);
 }
 
 /// A blow's accent where it landed.
@@ -440,7 +440,7 @@ fn accent(look: &mut Look, x: &Accent, eye: Vec3) {
                 let at = x.at + d * 2.6 * age - Vec3::Y * 0.5 * FALL * age * age;
                 sphere(look, at, 0.04, 2, 4, false, eye, Quat::IDENTITY, &|_, f, _| rgba(mix(MID[e], HOT[e], f * 0.3), a));
             }
-            band(&mut look.tris, x.at, Vec3::X, Vec3::Z, 0.3 + 0.8 * ease_out(t), 0.45 + 1.0 * ease_out(t), 16, &|_| 1.0, rgba(DEEP[e], a * 0.6));
+            band(&mut look.under, x.ground + Vec3::Y * 0.04, Vec3::X, Vec3::Z, 0.3 + 0.8 * ease_out(t), 0.45 + 1.0 * ease_out(t), 16, &|_| 1.0, rgba(DEEP[e], a * 0.6));
         }
         Element::Poison => {
             sphere(look, x.at, 0.2 + 0.4 * ease_out(t), 3, 7, false, eye, Quat::IDENTITY, &|_, f, _| rgba(mix(MID[e], DEEP[e], f), (1.0 - f) * a * 0.6));
@@ -461,7 +461,7 @@ fn accent(look: &mut Look, x: &Accent, eye: Vec3) {
             }
         }
     }
-    glow(look, x.at, 1.2, MID[e], a * 0.7);
+    glow(look, x.at, 0.9, MID[e], a * 0.45);
 }
 
 #[cfg(test)]

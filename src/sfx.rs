@@ -261,6 +261,11 @@ fn imbue_grain(el: u8, t: f32, noise: &mut Noise, f: &mut Svf, detune: f32) -> f
 /// thread, synthesized sample by sample by the mixer, gliding to the level asked for.
 static DRONE_EL: AtomicU32 = AtomicU32::new(255);
 static DRONE_LEVEL: AtomicU32 = AtomicU32::new(0);
+/// counted up each time it's set: the hum goes quiet when nobody's set it for a moment (the
+/// game paused, a load: imbue.rs's ticks stopped)
+static DRONE_GEN: AtomicU32 = AtomicU32::new(0);
+/// that moment (samples at RATE)
+const DRONE_STALE: u32 = (RATE * 0.3) as u32;
 
 /// The hum of `el` (element.rs's order) at `level` (0-1, soft: the mixer keeps it low), or none.
 pub fn drone(el: Option<u8>, level: f32) {
@@ -268,6 +273,7 @@ pub fn drone(el: Option<u8>, level: f32) {
         DRONE_EL.store(e as u32, Ordering::Relaxed);
     }
     DRONE_LEVEL.store(if el.is_some() { level.clamp(0.0, 1.0) } else { 0.0 }.to_bits(), Ordering::Relaxed);
+    DRONE_GEN.fetch_add(1, Ordering::Relaxed);
 }
 
 /// the hum's loudness at level 1 (under everything: a background), and each element's brought to
@@ -286,26 +292,41 @@ struct Drone {
     brown: f32,
     pop: f32,
     pop_f: f32,
+    stamp: u32,
+    since_set: u32,
 }
 
 impl Drone {
     fn new() -> Drone {
-        Drone { level: 0.0, phase: 0.0, t: 0.0, noise: Noise(0x2545_F491), a: Svf::default(), b: Svf::default(), brown: 0.0, pop: 0.0, pop_f: 400.0 }
+        Drone { level: 0.0, phase: 0.0, t: 0.0, noise: Noise(0x2545_F491), a: Svf::default(), b: Svf::default(), brown: 0.0, pop: 0.0, pop_f: 400.0, stamp: 0, since_set: 0 }
     }
 
-    /// The next sample at RATE.
+    /// The next sample at RATE, of what the game thread asked for (quiet once it stops asking).
     fn sample(&mut self) -> f32 {
-        let want = f32::from_bits(DRONE_LEVEL.load(Ordering::Relaxed));
+        let stamp = DRONE_GEN.load(Ordering::Relaxed);
+        if stamp != self.stamp {
+            self.stamp = stamp;
+            self.since_set = 0;
+        } else {
+            self.since_set = self.since_set.saturating_add(1);
+        }
+        let want = if self.since_set > DRONE_STALE { 0.0 } else { f32::from_bits(DRONE_LEVEL.load(Ordering::Relaxed)) };
+        self.sample_at(DRONE_EL.load(Ordering::Relaxed), want)
+    }
+
+    /// The next sample at RATE of element `el`'s hum, gliding to `want`.
+    fn sample_at(&mut self, el: u32, want: f32) -> f32 {
         // (in over 0.3 s, out over 0.8 s)
         let rate = if want > self.level { 1.0 / (0.3 * RATE) } else { 1.0 / (0.8 * RATE) };
         self.level += (want - self.level).clamp(-rate, rate);
         if self.level < 1e-4 {
             return 0.0;
         }
-        self.t += 1.0 / RATE;
+        // (its own clock wraps round: every rhythm in it repeats within 100 s, and an f32 that ran
+        // on for hours would lose its fractions)
+        self.t = (self.t + 1.0 / RATE) % 100.0;
         let t = self.t;
         let n = self.noise.next();
-        let el = DRONE_EL.load(Ordering::Relaxed);
         let s = match el {
             // fire: a low roar of brown noise, crackles popping in it
             0 => {
@@ -335,7 +356,7 @@ impl Drone {
                     self.pop_f = 260.0 + 380.0 * (self.noise.next() * 0.5 + 0.5);
                 }
                 self.pop *= 0.9993;
-                self.phase += TAU * self.pop_f * (1.0 + 1.5 * (1.0 - self.pop)) / RATE;
+                self.phase = (self.phase + TAU * self.pop_f * (1.0 + 1.5 * (1.0 - self.pop)) / RATE) % TAU;
                 let (low, _) = self.a.step(n, 300.0, 1.0);
                 self.phase.sin() * self.pop * 0.9 + low * 1.0
             }
@@ -723,9 +744,7 @@ mod tests {
     fn the_imbue_hums_softly_then_goes_quiet() {
         for el in 0..5u8 {
             let mut d = Drone::new();
-            DRONE_EL.store(el as u32, Ordering::Relaxed);
-            DRONE_LEVEL.store(1.0f32.to_bits(), Ordering::Relaxed);
-            let s: Vec<f32> = (0..(RATE * 2.0) as usize).map(|_| d.sample()).collect();
+            let s: Vec<f32> = (0..(RATE * 2.0) as usize).map(|_| d.sample_at(el as u32, 1.0)).collect();
             let r = rms(&s[s.len() / 2..]);
             let peak = s.iter().fold(0.0f32, |m, x| m.max(x.abs()));
             eprintln!("hum {el}: rms {r:.4} peak {peak:.3}");
@@ -734,8 +753,7 @@ mod tests {
                 continue;
             }
             assert!(r > 0.012 && r < 0.025 && peak < 0.15, "hum {el}: rms {r} peak {peak}");
-            DRONE_LEVEL.store(0.0f32.to_bits(), Ordering::Relaxed);
-            let tail: Vec<f32> = (0..RATE as usize).map(|_| d.sample()).collect();
+            let tail: Vec<f32> = (0..RATE as usize).map(|_| d.sample_at(el as u32, 0.0)).collect();
             assert!(rms(&tail[tail.len() - 1000..]) < 1e-4, "hum {el} still on");
         }
     }

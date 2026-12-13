@@ -14,7 +14,7 @@
 //! - A tap while it's on does nothing; while it recharges, a dull buzz. Death or a load: ready.
 
 use std::collections::VecDeque;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::Instant;
 
 use glam::{Quat, Vec3};
@@ -39,6 +39,8 @@ pub const FLASH_AT: u16 = 6;
 const LEAD: u32 = 1;
 /// at most one blow's accent this often (s): a whirl's many hits aren't a storm of them
 const HIT_GAP: f32 = 0.08;
+/// a scripted move's squash and stretch this much wider while on
+pub const FLAIR: f32 = 1.25;
 /// the hammer drawn this much bigger while it's a block of ice
 pub const HAMMER_SIZE: f32 = 1.12;
 /// the accents' and flashes' lives (s)
@@ -148,10 +150,8 @@ impl Timer {
     }
 }
 
-fn now() -> f32 {
-    static T0: OnceLock<Instant> = OnceLock::new();
-    T0.get_or_init(Instant::now).elapsed().as_secs_f32()
-}
+/// the anchors this old (s) are his no more (the sim stopped: a cutscene's follow mode)
+const STALE: f32 = 0.25;
 
 /// Where the weapon is (Elden Ring world, m), one SM64 tick's: what imbuefx.rs anchors the look to.
 #[derive(Clone, Copy, Debug)]
@@ -186,6 +186,8 @@ pub struct Flash {
 #[derive(Clone, Copy, Debug)]
 pub struct Accent {
     pub at: Vec3,
+    /// the feet of the one struck (the ground under it)
+    pub ground: Vec3,
     pub el: Element,
     pub since: Instant,
     /// its seed, its spray's way
@@ -207,6 +209,9 @@ pub struct Snap {
 }
 
 struct State {
+    /// the imbue's clock (s): the SM64 ticks' (a pause, a load, the follow mode stop it)
+    clock: f32,
+    last_tick: Option<u32>,
     timer: Timer,
     was: bool,
     due: Option<u32>,
@@ -221,6 +226,8 @@ struct State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
+    clock: 0.0,
+    last_tick: None,
     timer: Timer::READY,
     was: false,
     due: None,
@@ -261,16 +268,24 @@ fn name(w: u8) -> &'static str {
 
 /// Game thread, every SM64 tick. Some(move) when the flourish is to start (lib.rs queues it).
 pub fn tick(i: &In) -> Option<u16> {
-    let t = now();
     let weapon = crate::weapons::current();
     let el = Element::of_weapon(weapon);
     let mut s = state();
+    // (its clock runs with the ticks: a few at most at once, after a hitch)
+    let step = s.last_tick.map_or(1, |l| i.tick.wrapping_sub(l).min(5));
+    s.last_tick = Some(i.tick);
+    s.clock += step as f32 / 30.0;
+    let t = s.clock;
     let pressed = i.held && !s.was;
     s.was = i.held;
     s.flashes.retain(|f| f.since.elapsed().as_secs_f32() < FLASH_SECS);
     s.accents.retain(|a| a.since.elapsed().as_secs_f32() < ACCENT_SECS);
     // ran out
     if s.timer.expired(t) {
+        // (nothing of its look kept for the next one)
+        s.cur = None;
+        s.prev = None;
+        s.trail.clear();
         drop(s);
         log(format!("imbue: {} wore off, the next in {COOLDOWN} s", el.name()));
         crate::sfx::play(crate::sfx::Sfx::ImbueEnd, 0.3);
@@ -309,7 +324,8 @@ pub fn tick(i: &In) -> Option<u16> {
         crate::rumble::pulse(0.55, 0.8, 0.3);
         return None;
     }
-    if pressed && i.allowed {
+    // (a second tap before the first one's flash: nothing)
+    if pressed && i.allowed && s.due.is_none() {
         match s.timer.press(t) {
             Press::Start => {
                 s.due = Some(i.tick.wrapping_add(LEAD + FLASH_AT as u32));
@@ -330,7 +346,8 @@ pub fn tick(i: &In) -> Option<u16> {
 
 /// It's on now.
 pub fn on() -> bool {
-    state().timer.on(now())
+    let s = state();
+    s.timer.on(s.clock)
 }
 
 /// Every blow's factor (combat.rs): DAMAGE while on, but not an ailment's ticks.
@@ -342,22 +359,34 @@ pub fn damage(attack: Attack) -> f32 {
     }
 }
 
-/// The pace of the sim while a move plays (lib.rs): TEMPO while on.
-pub fn tempo(scripted: bool) -> f32 {
-    if scripted && on() {
+/// The pace of the sim while scripted move `id` plays (lib.rs): TEMPO while on, for the blows (a
+/// move with a hit window; not a parry's slide, nor the flourish).
+pub fn tempo(id: Option<u16>) -> f32 {
+    if id.is_some_and(crate::script::strikes) && on() {
         TEMPO
     } else {
         1.0
     }
 }
 
+/// A scripted move's curve while it's on: its swing from `rest` a little wider (FLAIR): the same
+/// moves, a touch more extreme, the squash deeper, the stretch taller.
+pub fn flair(v: f32, rest: f32) -> f32 {
+    if on() {
+        rest + (v - rest) * FLAIR
+    } else {
+        v
+    }
+}
+
 /// The hammer's size while it's a block of ice.
 pub fn hammer_size() -> f32 {
-    if on() && crate::weapons::current() == crate::weapons::HAMMER {
-        HAMMER_SIZE
-    } else {
-        1.0
+    if crate::weapons::current() != crate::weapons::HAMMER {
+        return 1.0;
     }
+    let s = state();
+    // (fading back with the look)
+    1.0 + (HAMMER_SIZE - 1.0) * s.timer.strength(s.clock)
 }
 
 /// A blow of Mario's landed (combat.rs) on an enemy whose feet are `feet`, `height` m tall: the
@@ -368,9 +397,11 @@ pub fn struck(attack: Attack, feet: Vec3, height: f32) {
     }
     let el = {
         let mut s = state();
-        if !s.timer.on(now()) || s.hit_at.is_some_and(|t| t.elapsed().as_secs_f32() < HIT_GAP) {
+        if !s.timer.on(s.clock) || s.hit_at.is_some_and(|t| t.elapsed().as_secs_f32() < HIT_GAP) {
             return;
         }
+        // (the sound softer in a quick run of blows: a whirl's many aren't a din)
+        let quick = s.hit_at.is_some_and(|t| t.elapsed().as_secs_f32() < 0.3);
         s.hit_at = Some(Instant::now());
         s.seed = s.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let el = Element::of_weapon(crate::weapons::current());
@@ -380,7 +411,7 @@ pub fn struck(attack: Attack, feet: Vec3, height: f32) {
         if s.accents.len() >= 12 {
             s.accents.remove(0);
         }
-        s.accents.push(Accent { at, el, since: Instant::now(), seed });
+        s.accents.push(Accent { at, ground: feet, el, since: Instant::now(), seed });
         if el == Element::Lightning {
             // (the bolt down, forked: two arcs off it to the sides)
             let side = |a: f32| Vec3::new(a.cos(), 0.0, a.sin());
@@ -390,15 +421,16 @@ pub fn struck(attack: Attack, feet: Vec3, height: f32) {
             crate::bolt::slash(at + Vec3::Y * 0.3, at + side(a0 + 4.2) * 1.4 - Vec3::Y * 0.5, 0.08);
         }
         crate::impact::element_spark(at, el.tint(), 1.3);
-        el
+        (el, quick)
     };
-    crate::sfx::play(crate::sfx::Sfx::ImbueHit(el as u8), 0.32);
+    let (el, quick) = el;
+    crate::sfx::play(crate::sfx::Sfx::ImbueHit(el as u8), if quick { 0.18 } else { 0.32 });
 }
 
 /// Game thread, every SM64 tick: where the weapon is now (imbuefx.rs's anchors).
 pub fn anchor(a: Anchors) {
     let mut s = state();
-    if !s.timer.on(now()) {
+    if !s.timer.on(s.clock) {
         s.cur = None;
         s.prev = None;
         s.trail.clear();
@@ -421,9 +453,9 @@ pub fn anchor(a: Anchors) {
 /// What imbuefx.rs draws (None when it's off and nothing's left of it).
 pub fn snap() -> Option<Snap> {
     let s = state();
-    let t = now();
+    let t = s.clock;
     let (cur, at) = s.cur?;
-    if !s.timer.on(t) {
+    if !s.timer.on(t) || at.elapsed().as_secs_f32() > STALE {
         return None;
     }
     Some(Snap {
@@ -445,13 +477,13 @@ pub fn bursts() -> (Vec<Flash>, Vec<Accent>) {
 /// Anything of it to draw this frame.
 pub fn shows() -> bool {
     let s = state();
-    s.cur.is_some() && s.timer.on(now()) || !s.flashes.is_empty() || !s.accents.is_empty()
+    s.cur.is_some_and(|(_, at)| at.elapsed().as_secs_f32() <= STALE) && s.timer.on(s.clock) || !s.flashes.is_empty() || !s.accents.is_empty()
 }
 
 /// The HUD's: the element in hand, how much is left while on (Some), how far the recharge has come.
 pub fn hud() -> (Element, Option<f32>, f32) {
     let s = state();
-    let t = now();
+    let t = s.clock;
     let el = Element::of_weapon(crate::weapons::current());
     (el, s.timer.on(t).then(|| s.timer.left(t)), s.timer.recharge(t))
 }
@@ -459,7 +491,7 @@ pub fn hud() -> (Element, Option<f32>, f32) {
 /// Death, a load: off, and ready again.
 pub fn clear() {
     let mut s = state();
-    let was = s.timer.on(now());
+    let was = s.timer.on(s.clock);
     s.timer = Timer::READY;
     s.due = None;
     s.flashes.clear();
@@ -498,7 +530,10 @@ pub fn shift(d: Vec3) {
     }
     s.trail.iter_mut().for_each(move_a);
     s.flashes.iter_mut().for_each(|f| f.at += d);
-    s.accents.iter_mut().for_each(|a| a.at += d);
+    s.accents.iter_mut().for_each(|a| {
+        a.at += d;
+        a.ground += d;
+    });
 }
 
 #[cfg(test)]
@@ -551,6 +586,6 @@ mod tests {
     fn status_ticks_are_never_boosted() {
         clear();
         assert_eq!(damage(Attack::Punch), 1.0, "off: nothing");
-        assert_eq!(tempo(true), 1.0);
+        assert_eq!(tempo(Some(crate::script::IMBUE)), 1.0);
     }
 }

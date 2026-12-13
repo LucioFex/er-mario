@@ -433,6 +433,11 @@ pub const RELEASE: u16 = 100;
 /// The imbue's flourish (D-pad left, imbue.rs; the POW Block's punch was here)
 pub const IMBUE: u16 = 105;
 
+/// Move `id` strikes (it has a hit window): a blow, not a slide or a flourish.
+pub fn strikes(id: u16) -> bool {
+    MOVES.get(id as usize).is_some_and(|m| !m.windows.is_empty())
+}
+
 /// One of the Star Sword's moves.
 pub fn is_sword(id: u16) -> bool {
     (SW_S1..=SW_DRAW_AIR).contains(&id) || (SW_LEAP..=SW_CALIBUR).contains(&id)
@@ -854,7 +859,7 @@ impl Player {
             anim_id,
             anim_frame,
             twist: eval(m.twist, tf, 0.0),
-            pitch: eval(m.pitch, tf, 0.0),
+            pitch: crate::imbue::flair(eval(m.pitch, tf, 0.0), 0.0),
             roll: eval(m.roll, tf, 0.0),
             turn: eval(m.turn, tf, 0.0),
             aim: m.aim.contains(&t) as i32,
@@ -863,7 +868,8 @@ impl Player {
             vel_y: vel_y.unwrap_or(0.0),
             hold: within(m.hold) as i32,
             land_ends: m.land_ends as i32,
-            squash: eval(m.squash, tf, 1.0),
+            // (an imbued weapon's moves a touch more extreme: imbue.rs)
+            squash: crate::imbue::flair(eval(m.squash, tf, 1.0), 1.0),
             dip: eval(m.dip, tf, 0.0),
             invulnerable: within(m.invulnerable) as i32,
             locked: within(m.locked) as i32,
